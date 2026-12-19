@@ -19,14 +19,49 @@ body:has(.review-pager) #toast{bottom:calc(152px + env(safe-area-inset-bottom,0p
 .essay-editor .edit-status{font-size:13px;color:#886572}
 .essay-editor .edit-actions button{min-height:42px;flex:1}
 .essay-editor .edit-kind{width:100%;max-width:250px}
-
+.levelbar{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+.levelbar button{font-size:12px;line-height:1.3;padding:9px 2px;min-height:52px}
+.essay-card-view{padding-bottom:142px!important}
+.card-crumb{font-size:12px;color:#806b77;font-weight:650;line-height:1.6;overflow-wrap:anywhere}
+.card-count{font-size:13px;font-variant-numeric:tabular-nums;color:#8b6b7b}
+.essay-card-top{display:flex;justify-content:space-between;align-items:start;gap:10px;margin-bottom:12px}
+.essay-progress{position:fixed;bottom:calc(69px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);width:100%;max-width:960px;z-index:28;padding:10px 16px 9px;background:#fcfdf4f5;backdrop-filter:blur(16px);border-top:1px solid var(--border);box-sizing:border-box}
+.essay-progress .progressbar{height:7px;margin:6px 0 8px}
+.essay-progress .progress-controls{display:grid;grid-template-columns:0.85fr 1.7fr .85fr;gap:8px}
+.essay-progress button{min-height:42px;padding:8px 5px;font-size:13px}
+.essay-card-view .essay-head{margin-bottom:8px}
+.essay-card-view .essay-question{font-size:15px}
+.essay-card-view .essay-cn{font-size:13px}
+.essay-card-view .card-question summary{cursor:pointer;color:#806b77;font-size:13px;margin:7px 0}
+.skeleton-list{display:grid;gap:9px;margin:8px 0 12px}
+.skeleton-line{display:grid;grid-template-columns:11px 1fr;gap:9px;padding:11px 12px;background:#f5edf0;border-radius:11px;color:#624d5b;font-size:17px;line-height:1.65;white-space:normal;overflow-wrap:anywhere}
+.skeleton-line:before{content:"";width:7px;height:7px;background:#b692a4;border-radius:99px;margin-top:10px}
+.skeleton-list .skeleton-line:nth-child(even){background:#edf1ea;color:#4e6259}
+.revealed-original{white-space:pre-wrap;background:#f8f2f4;color:#59464f;line-height:1.8;padding:13px;border-radius:12px;margin-top:10px}
+.card-map{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.card-map button{min-width:36px;padding:7px 9px;font-size:13px}
+.card-map button.active{background:#e5cbd6;border-color:#b48d9e;color:#684657}
+.card-map button.done{background:#e5eee2;color:#506649;border-color:#bdcbb7}
+.card-map button.active.done{outline:2px solid #b48d9e;outline-offset:1px}
+.study-row-caption{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.essay-card-view .essay-ko,.revealed-original{overflow-wrap:anywhere}
+body:has(.essay-progress) #toast{bottom:calc(177px + env(safe-area-inset-bottom,0px))}
+@media(max-width:370px){.levelbar button{font-size:11px}.essay-progress{padding-inline:9px}.essay-progress button{font-size:12px}}
 `;
 document.head.appendChild(reviewPagerStyle);
 const read=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch{return {}}};
-let db={marks:{},essay:{},wrong:{},overrides:{},localAudio:{},essayOverrides:{},...read()};
-for(const k of ['marks','essay','wrong','overrides','localAudio','essayOverrides'])if(!db[k]||typeof db[k]!=='object'||Array.isArray(db[k]))db[k]={};
+let db={marks:{},essay:{},wrong:{},overrides:{},localAudio:{},essayOverrides:{},cardProgress:{},...read()};
+for(const k of ['marks','essay','wrong','overrides','localAudio','essayOverrides','cardProgress','essayOverrideBackupV12'])if(!db[k]||typeof db[k]!=='object'||Array.isArray(db[k]))db[k]={};
+const revision=window.OPERA_DATA.essayRevision||'v13';
+if(db.essayRevision!==revision){
+  // New confirmed answers must not be hidden by old per-device text overrides.
+  // Retain all prior custom answers for optional manual restoration; listening storage is untouched.
+  db.essayOverrideBackupV12={...db.essayOverrideBackupV12,...db.essayOverrides};
+  db.essayOverrides={};db.essayRevision=revision;db.cardProgress={};
+  try{localStorage.setItem(KEY,JSON.stringify(db))}catch{}
+}
 const defaultEssayParts=Object.fromEntries(essays.map(e=>[e.id,JSON.parse(JSON.stringify(e.parts))]));
-const copyParts=p=>p.map(x=>({ko:x.ko,zh:x.zh,heading:!!x.heading,level:x.heading?(x.level===2?2:3):0}));
+const copyParts=p=>p.map(x=>({ko:x.ko,zh:x.zh,heading:!!x.heading,level:x.heading?(x.level===2?2:3):0,...(Array.isArray(x.skeleton)&&x.skeleton.length?{skeleton:[...x.skeleton]}:{})}));
 const validParts=p=>Array.isArray(p)&&p.length>0&&p.length<=200&&p.every(x=>x&&typeof x.ko==='string'&&x.ko.trim().length>0&&typeof x.zh==='string');
 for(const e of essays){const p=db.essayOverrides[e.id];if(validParts(p))e.parts=copyParts(p);}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(db))}catch{flash('浏览器存储空间不足，当前进度仅在本次会话保留。')}};
@@ -39,30 +74,96 @@ const key=(kind,id)=>kind+'-'+id;
 const timeText=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 const playlist='https://www.youtube.com/playlist?list=PL78TsyiiZjhGNl-civwjVsk_7tn6XG3wh';
 const date=new Date('2026-12-21T15:00:00+09:00');
-let state={view:'home',essayId:1,level:1,cn:true,partCN:{},blanks:[],recalled:{},essayRevealed:{},timerEnd:null,timerRemain:1200,reviewKind:'track',reviewId:null,quiz:null,quizPos:0};
+let state={view:'home',essayId:1,level:1,cn:true,partCN:{},blanks:[],recalled:{},essayRevealed:{},cardPos:0,skeletonHidden:{},essaySessions:{},timerEnd:null,timerRemain:1200,reviewKind:'track',reviewId:null,quiz:null,quizPos:0};
 let activePlayer=null, activeObjectURL=null, timerHandle=null, toastHandle=null;
 function flash(t){toast.textContent=t;toast.style.display='block';clearTimeout(toastHandle);toastHandle=setTimeout(()=>toast.style.display='none',2600)}
 function destroyPlayer(){try{activePlayer?.destroy?.()}catch{}activePlayer=null;if(activeObjectURL){URL.revokeObjectURL(activeObjectURL);activeObjectURL=null}}
-function show(html){destroyPlayer();app.innerHTML=html;app.classList.toggle('review-page',state.view==='review');document.querySelectorAll('.bottomnav button').forEach(b=>b.classList.toggle('active',b.dataset.nav===(['essay','essay-edit','study'].includes(state.view)?'study':['motifs','listen','review','quiz'].includes(state.view)?'listen':state.view)));scrollTo({top:0,behavior:'instant'});updateTimer()}
+function show(html){destroyPlayer();app.innerHTML=html;app.classList.toggle('review-page',state.view==='review');app.classList.toggle('essay-card-view',state.view==='essay'&&state.level>1);document.querySelectorAll('.bottomnav button').forEach(b=>b.classList.toggle('active',b.dataset.nav===(['essay','essay-edit','study'].includes(state.view)?'study':['motifs','listen','review','quiz'].includes(state.view)?'listen':state.view)));scrollTo({top:0,behavior:'instant'});updateTimer()}
 function backBtn(dest,label='返回'){return '<button class="back" data-nav="'+dest+'">‹ '+label+'</button>'}
 function go(view){state.view=view;switch(view){case'home':home();break;case'study':study();break;case'listen':listening('track');break;case'motifs':listening('motif');break;case'mock':mock();break;case'wrong':wrong();break;default:home()}}
-function home(){const studied=Object.keys(db.marks).filter(k=>db.marks[k]>0).length, completed=Object.values(db.essay).filter(e=>e.level>=4).length,percent=Math.round((studied+completed)/58*100);const days=Math.max(0,Math.ceil((date-Date.now())/864e5));const due=Object.values(db.wrong).filter(x=>x.due<=Date.now()).length;
-show('<section class="hero"><div class="copy"><div class="tagline">期末考试 · 12月21日 15:00</div><h1>期末复习</h1><div class="days"><b>'+days+'</b><span>天后考试</span></div><p class="muted">歌剧文献 · 复习室</p></div><img class="illustration" src="illustration.webp" alt=""></section><div class="section-title"><h2>复习</h2></div><div class="grid"><button class="tile pink" data-nav="listen"><span class="symbol">♫</span><strong>歌剧听辨</strong><small>30 首 · A/B 选择</small></button><button class="tile blue" data-nav="study"><span class="symbol">✎</span><strong>论述题背诵</strong><small>6 题 · 四级训练</small></button><button class="tile mint" data-nav="motifs"><span class="symbol">♪</span><strong>主导动机</strong><small>22 个 · 标题默写</small></button><button class="tile yellow" data-nav="mock"><span class="symbol">◷</span><strong>模拟考试</strong><small>30 道听辨 · 限时论述</small></button></div><div class="section-title"><h2>复习进度</h2><small>'+percent+'%</small></div><div class="card"><div class="between"><span>听辨已练 '+studied+'/52</span><span>论述已完成 '+completed+'/6</span></div><div class="progressbar"><span style="width:'+percent+'%"></span></div><div class="between" style="margin-top:12px"><p class="muted">到期错题 '+due+' 项</p><button data-nav="wrong">去复习</button></div></div>')}
-function study(){show('<h1>论述题背诵</h1><p class="subline">韩中逐段对照 · 四级主动回忆</p><div class="card" style="background:#ebf4f3"><div class="flex"><span class="pill">Level 1 原文</span><span class="pill">Level 2 35% 挖空</span><span class="pill">Level 3 65% 挖空</span><span class="pill">Level 4 默写</span></div><p class="muted" style="margin-top:8px">每次重新生成不同挖空；中文可逐段展开。</p></div>'+essays.map(e=>'<button class="listrow" data-action="open-essay" data-id="'+e.id+'"><span class="index">'+String(e.id).padStart(2,'0')+'</span><span class="info"><span class="title">'+esc(e.ko.replace(/^\d+\.\s*/,''))+'</span><span class="subtitle">'+esc(e.zh.replace(/^\d+\.\s*/,''))+'</span></span><span class="caption">'+(db.essay[e.id]?.level?'L'+db.essay[e.id].level:'未练')+'</span></button>').join(''))}
-function essayOpen(id,level=1){state.view='essay';state.essayId=+id;state.level=+level;state.cn=level===1;state.partCN={};state.recalled={};state.essayRevealed={};state.timerEnd=null;state.timerRemain=1200;makeBlanks();essayRender()}
+function home(){const studied=Object.keys(db.marks).filter(k=>db.marks[k]>0).length, completed=essays.filter(e=>cardStats(e,5).percent===100).length,percent=Math.round((studied+completed)/58*100);const days=Math.max(0,Math.ceil((date-Date.now())/864e5));const due=Object.values(db.wrong).filter(x=>x.due<=Date.now()).length;
+show('<section class="hero"><div class="copy"><div class="tagline">期末考试 · 12月21日 15:00</div><h1>期末复习</h1><div class="days"><b>'+days+'</b><span>天后考试</span></div><p class="muted">歌剧文献 · 复习室</p></div><img class="illustration" src="illustration.webp" alt=""></section><div class="section-title"><h2>复习</h2></div><div class="grid"><button class="tile pink" data-nav="listen"><span class="symbol">♫</span><strong>歌剧听辨</strong><small>30 首 · A/B 选择</small></button><button class="tile blue" data-nav="study"><span class="symbol">✎</span><strong>论述题背诵</strong><small>6 题 · 五级训练</small></button><button class="tile mint" data-nav="motifs"><span class="symbol">♪</span><strong>主导动机</strong><small>22 个 · 标题默写</small></button><button class="tile yellow" data-nav="mock"><span class="symbol">◷</span><strong>模拟考试</strong><small>30 道听辨 · 限时论述</small></button></div><div class="section-title"><h2>复习进度</h2><small>'+percent+'%</small></div><div class="card"><div class="between"><span>听辨已练 '+studied+'/52</span><span>论述已完成 '+completed+'/6</span></div><div class="progressbar"><span style="width:'+percent+'%"></span></div><div class="between" style="margin-top:12px"><p class="muted">到期错题 '+due+' 项</p><button data-nav="wrong">去复习</button></div></div>')}
+const LEVELS=['原文','关键词骨架','35% 挖空','65% 挖空','独立默写'];
 const keywords=/Open|mind|Ricordi|마케팅|홍보|창법|전반|후반|Bel|Canto|Verismo|Opera|Musikdrama|Gesamt|Leitmotiv|Risorgimento|Wagner|Rossini|Verdi|Puccini|Grand|화성|선율|기교|합창|리듬|극적|정치|민족|낭만|관현악|사실주의|현실주의|성악|혁명|서정|카덴|장식|표현|쉼표|오케스트라|음악|드라마|작곡|음계|시간|연극|사회|문화|작품|아리아|독창|주제|동기|음색|음량|조성|무대/;
 function tokenize(s){return s.match(/\s+|[^\s]+/g)||[]}
-function makeBlanks(){const e=essays[state.essayId-1];state.blanks=e.parts.map((p,i)=>{if(p.heading||state.level<2||state.level>3)return [];const tokens=tokenize(p.ko),eligible=tokens.map((v,j)=>({v,j})).filter(x=>/\p{L}|\p{N}/u.test(x.v)&&x.v.trim().length>0),target=Math.max(1,Math.round(eligible.length*(state.level===2?.35:.65)));const strong=shuffle(eligible.filter(x=>keywords.test(x.v)||/^[A-ZÀ-ÖØ-Þ]/.test(x.v))),rest=shuffle(eligible.filter(x=>!strong.some(y=>y.j===x.j)));return [...strong,...rest].slice(0,target).map(x=>x.j)})}
-function essayRender(){const e=essays[state.essayId-1],l=state.level;
-show(backBtn('study','六题目录')+'<div class="essay-head"><div class="between"><span class="pill">第 '+e.id+' 题</span><span id="timer" class="timer">'+timeText(state.timerRemain)+'</span></div><div class="essay-question">'+esc(e.ko)+'</div><div class="essay-cn">'+esc(e.zh)+'</div><div class="toolbar"><button data-action="timer">'+(state.timerEnd?'暂停计时':'20分钟计时')+'</button><button data-action="timer-reset">重置</button></div></div><div class="levelbar">'+['原文','35% 挖空','65% 挖空','独立默写'].map((n,i)=>'<button class="'+(i+1===l?'active':'')+'" data-action="level" data-level="'+(i+1)+'"><strong>L'+(i+1)+'</strong>'+n+'</button>').join('')+'</div><div class="toolbar"><button data-action="toggle-cn">'+(state.cn?'隐藏全部中文':'显示全部中文')+'</button>'+(l===2||l===3?'<button data-action="reroll">重新随机挖空</button><button class="primary" data-action="check-all">检查全文</button>':'')+'<button data-action="essay-complete">记为本级已完成</button><button data-action="edit-essay">✎ 编辑答案</button></div><div class="essay-body">'+e.parts.map((p,i)=>{
-const cn=state.partCN[i]??state.cn;
-if(p.heading)return '<div class="essay-title">'+esc(p.ko)+(cn?'<div class="caption">'+esc(p.zh)+'</div>':'')+'</div>';
-let content=esc(p.ko);if(l===2||l===3){content=tokenize(p.ko).map((v,j)=>state.blanks[i].includes(j)?'<input autocomplete="off" spellcheck="false" autocapitalize="off" class="blank" aria-label="第'+(i+1)+'段挖空" data-p="'+i+'" data-t="'+j+'" data-ans="'+esc(v)+'" style="width:'+Math.max(54,Math.min(210,[...v].length*13+14))+'px" value="'+esc(state.recalled[i+'-'+j]||'')+'">':esc(v)).join('')}else if(l===4){content='<textarea data-recall="'+i+'" aria-label="韩语默写" placeholder="在这里回忆本段，也可以手写到纸上…">'+esc(state.recalled[i]||'')+'</textarea>'+(state.essayRevealed[i]?'<div class="essay-ko" style="margin-top:10px">'+esc(p.ko)+'</div>':'')}
-return '<article class="essay-part" id="part-'+i+'"><div class="essay-ko">'+content+'</div><div class="toolbar"><button data-action="part-cn" data-part="'+i+'">'+(cn?'隐藏中文':'中文提示')+'</button>'+(l===1?'<button data-action="edit-essay-part" data-part="'+i+'">编辑本段</button>':'')+(l===2||l===3?'<button data-action="check-part" data-part="'+i+'">检查本段</button><button data-action="reveal-part" data-part="'+i+'">看答案</button>':l===4?'<button data-action="reveal-essay" data-part="'+i+'">'+(state.essayRevealed[i]?'隐藏原文':'核对韩语')+'</button>':'')+'</div><div id="cn-'+i+'" class="essay-translation '+(cn?'':'hidden')+'">'+esc(p.zh)+'</div><div id="fb-'+i+'" class="cloze-feedback"></div></article>'}).join('')+'</div><div class="toolbar"><button class="primary" data-action="essay-complete">完成本级练习</button><button data-nav="study">返回六题目录</button></div>')}
+function hashText(s){let h=2166136261;for(const c of s){h=Math.imul(h^c.charCodeAt(0),16777619)}return (h>>>0).toString(36)}
+function cardsFor(e){
+ let main='',sub='',cards=[],seen={};
+ e.parts.forEach((p,i)=>{if(p.heading){if(p.level===2){main=p.ko;sub=''}else sub=p.ko;return}
+  const base=hashText(p.ko+'|'+p.zh),occ=seen[base]=(seen[base]||0)+1;
+  const act=p.ko.match(/^제[1-4]막:/)?.[0].replace(':','');
+  cards.push({i,key:base+'-'+occ,label:[main,sub,act].filter(Boolean).join(' · ')||'작품 개요'});
+ });
+ return cards;
+}
+function progressFor(e,l){return db.cardProgress[e.id]?.[l]||{done:[],pos:null}}
+function cardStats(e,l){const cards=cardsFor(e),rec=progressFor(e,l),done=Array.isArray(rec.done)?rec.done:[],count=cards.filter(c=>done.includes(c.key)).length;return{cards,done,count,percent:cards.length?Math.round(count/cards.length*100):0}}
+function writeProgress(e,l,mark=false){const c=cardsFor(e)[state.cardPos];if(!c)return;const prev=progressFor(e,l),done=[...new Set([...(Array.isArray(prev.done)?prev.done:[]),...(mark?[c.key]:[])])];db.cardProgress[e.id]??={};db.cardProgress[e.id][l]={done,pos:c.key};save()}
+function resumePos(e,l){const {cards,done}=cardStats(e,l),stored=progressFor(e,l).pos,at=cards.findIndex(c=>c.key===stored&&!done.includes(c.key));const incomplete=cards.findIndex(c=>!done.includes(c.key));return at>=0?at:incomplete>=0?incomplete:0}
+function study(){show('<h1>论述题背诵</h1><p class="subline">一段一段学 · 五级主动回忆</p><div class="card" style="background:#ebf4f3"><div class="flex">'+LEVELS.map((v,i)=>'<span class="pill">L'+(i+1)+' '+v+'</span>').join('')+'</div></div>'+essays.map(e=>{const stats=[2,3,4,5].map(l=>cardStats(e,l));const best=stats.map((x,i)=>[x.percent,i+2]).filter(x=>x[0]>0).pop();return '<button class="listrow" data-action="open-essay" data-id="'+e.id+'"><span class="index">'+String(e.id).padStart(2,'0')+'</span><span class="info"><span class="title">'+esc(e.ko.replace(/^\d+\.\s*/,''))+'</span><span class="subtitle">'+esc(e.zh.replace(/^\d+\.\s*/,''))+'</span><span class="caption">'+cardsFor(e).length+' 张卡片</span></span><span class="caption study-row-caption">'+(best?'L'+best[1]+' · '+best[0]+'%':'未练')+'</span></button>'}).join(''))}
+function stashEssaySession(){if(state.view!=='essay')return;persistRecall();state.essaySessions[state.essayId+'-'+state.level]={recalled:state.recalled,blanks:state.blanks,partCN:state.partCN,skeletonHidden:state.skeletonHidden};if(state.level>1)writeProgress(essays[state.essayId-1],state.level)}
+function makeBlanks(iOnly=null){
+ const e=essays[state.essayId-1];if(iOnly===null)state.blanks=e.parts.map(()=>[]);
+ e.parts.forEach((p,i)=>{if(iOnly!==null&&i!==iOnly)return;
+ if(p.heading||![3,4].includes(state.level)){state.blanks[i]=[];return}
+ const tokens=tokenize(p.ko),eligible=tokens.map((v,j)=>({v,j})).filter(x=>/\p{L}|\p{N}/u.test(x.v)&&x.v.trim().length>0),target=Math.max(1,Math.round(eligible.length*(state.level===3?.35:.65)));
+ const old=state.blanks[i]||[],strong=shuffle(eligible.filter(x=>keywords.test(x.v)||/^[A-ZÀ-ÖØ-Þ]/.test(x.v))),rest=shuffle(eligible.filter(x=>!strong.some(y=>y.j===x.j)));
+ let next=[...strong,...rest].slice(0,target).map(x=>x.j);
+ if(iOnly!==null&&eligible.length>target&&next.every(j=>old.includes(j))){const alt=pick(eligible.filter(x=>!old.includes(x.j)));if(alt)next[next.length-1]=alt.j}
+ state.blanks[i]=next;
+ });
+}
+function activateLevel(l,forceStart=false){
+ const e=essays[state.essayId-1],session=state.essaySessions[state.essayId+'-'+l];
+ state.level=l;state.cn=l===1;state.partCN=session?.partCN||{};state.recalled=session?.recalled||{};state.essayRevealed={};state.skeletonHidden=session?.skeletonHidden||{};
+ state.cardPos=forceStart?0:resumePos(e,l);
+ if(session?.blanks?.length===e.parts.length)state.blanks=session.blanks;else makeBlanks();
+ if(l>1)writeProgress(e,l);essayRender();
+}
+function essayOpen(id,level=1,forceStart=false){
+ if(state.view==='essay')stashEssaySession();
+ state.view='essay';state.essayId=+id;state.timerEnd=null;state.timerRemain=1200;activateLevel(+level,forceStart);
+}
+function skelFor(e,p){const exact=defaultEssayParts[e.id]?.find(x=>!x.heading&&x.ko===p.ko);const sk=p.skeleton?.length?p.skeleton:exact?.skeleton;
+ if(sk?.length)return {groups:sk,auto:false};
+ // Only edited custom paragraphs lack an authored skeleton.
+ const clauses=p.ko.split(/(?<=[。.!?])\s+|[，,]\s*/).filter(x=>x.trim());
+ return {groups:clauses.map(c=>{const words=c.split(/\s+/).filter(Boolean);let selected=words.filter(w=>keywords.test(w)||/^[A-ZÀ-ÖØ-Þ0-9]/.test(w));if(!selected.length)selected=words.filter((_,i)=>i%2===0);return [...new Set(selected)].slice(0,8).join(' · ')}).filter(Boolean),auto:true};
+}
+function skeletonHTML(e,p){const sk=skelFor(e,p);return (sk.auto?'<p class="caption">自定义段落 · 自动关键词建议，可在编辑器里手动修改</p>':'')+'<div class="skeleton-list">'+sk.groups.map(g=>'<div class="skeleton-line">'+esc(g)+'</div>').join('')+'</div>'}
+function cardPager(e){const {cards,done,count,percent}=cardStats(e,state.level),pos=state.cardPos,isLast=pos===cards.length-1,complete=done.includes(cards[pos]?.key);return '<nav class="essay-progress" aria-label="本级练习进度"><div class="between"><span class="card-count">本题 L'+state.level+' 已完成 '+count+' / '+cards.length+'</span><strong>'+percent+'%</strong></div><div class="progressbar" role="progressbar" aria-valuenow="'+percent+'" aria-valuemin="0" aria-valuemax="100"><span style="width:'+percent+'%"></span></div><div class="progress-controls"><button data-action="card-step" data-step="-1"'+(!pos?' disabled':'')+'>‹ 上一段</button><button class="primary" data-action="card-done">'+(isLast?'完成本段':complete?'已完成 · 继续 ›':'完成本段 ›')+'</button><button data-action="card-step" data-step="1"'+(isLast?' disabled':'')+'>下一段 ›</button></div></nav>'}
+function cardMap(e,pos){const {cards,done}=cardStats(e,state.level);return '<details><summary class="caption">跳转段落 · '+cards.length+' 张</summary><div class="card-map">'+cards.map((c,i)=>'<button data-action="card-jump" data-index="'+i+'" class="'+(i===pos?'active ':'')+(done.includes(c.key)?'done':'')+'" aria-label="第'+(i+1)+'段">'+(i+1)+'</button>').join('')+'</div></details>'}
+function essayRender(){
+ const e=essays[state.essayId-1],l=state.level,full=l===1;
+ const header=backBtn('study','六题目录')+'<div class="essay-head"><div class="between"><span class="pill">第 '+e.id+' 题</span><span id="timer" class="timer">'+timeText(state.timerRemain)+'</span></div>'+(full?'<div class="essay-question">'+esc(e.ko)+'</div><div class="essay-cn">'+esc(e.zh)+'</div>':'<details class="card-question"><summary>查看本题完整题目</summary><div class="essay-question">'+esc(e.ko)+'</div><div class="essay-cn">'+esc(e.zh)+'</div></details>')+'<div class="toolbar"><button data-action="timer">'+(state.timerEnd?'暂停计时':state.timerRemain<1200?'继续计时':'20分钟计时')+'</button><button data-action="timer-reset">重置</button>'+(full?'<button data-action="edit-essay">编辑答案</button>':'')+'</div></div><div class="levelbar">'+LEVELS.map((n,i)=>'<button class="'+(i+1===l?'active':'')+'" data-action="level" data-level="'+(i+1)+'"><strong>L'+(i+1)+'</strong>'+n+'</button>').join('')+'</div>';
+ if(full){
+ show(header+'<div class="toolbar"><button data-action="toggle-cn">'+(state.cn?'隐藏全部中文':'显示全部中文')+'</button><button class="primary" data-action="level" data-level="2">开始背骨架 ›</button></div><div class="essay-body">'+e.parts.map((p,i)=>{const cn=state.partCN[i]??state.cn;if(p.heading)return '<div class="essay-title">'+esc(p.ko)+(cn?'<div class="caption">'+esc(p.zh)+'</div>':'')+'</div>';return '<article class="essay-part" id="part-'+i+'"><div class="essay-ko">'+esc(p.ko)+'</div><div class="toolbar"><button data-action="part-cn" data-part="'+i+'">'+(cn?'隐藏中文':'中文提示')+'</button><button data-action="edit-essay-part" data-part="'+i+'">编辑本段</button></div><div id="cn-'+i+'" class="essay-translation '+(cn?'':'hidden')+'">'+esc(p.zh)+'</div></article>'}).join('')+'</div><button class="primary" data-action="level" data-level="2">开始背骨架 ›</button>');return;
+ }
+ const cards=cardsFor(e);state.cardPos=Math.max(0,Math.min(state.cardPos,cards.length-1));const c=cards[state.cardPos];if(!c){show(header+'<p class="empty">本题没有正文段落。</p>');return}
+ const i=c.i,p=e.parts[i],cn=state.partCN[i]??state.cn,revealed=!!state.essayRevealed[i],cloze=l===3||l===4;
+ let content='';
+ if(l===2){content=state.skeletonHidden[i]?'<p class="muted">试着先回忆骨架，再复述完整句子。</p>':skeletonHTML(e,p)}
+ else if(cloze){content='<div class="essay-ko">'+tokenize(p.ko).map((v,j)=>(state.blanks[i]||[]).includes(j)?'<input autocomplete="off" spellcheck="false" autocapitalize="off" class="blank" aria-label="本段第'+(j+1)+'个词" data-p="'+i+'" data-t="'+j+'" data-ans="'+esc(v)+'" style="width:'+Math.max(48,Math.min(200,[...v].length*12+14))+'px" value="'+esc(state.recalled[i+'-'+j]||'')+'">':esc(v)).join('')+'</div>'}
+ else{content='<textarea data-recall="'+i+'" aria-label="韩语默写" placeholder="默写这一段，也可以直接在纸上写…">'+esc(state.recalled[i]||'')+'</textarea>'}
+ show(header+'<div class="essay-card-top"><span class="card-crumb">'+esc(c.label)+'</span><span class="card-count">'+(state.cardPos+1)+' / '+cards.length+'</span></div><article class="essay-part" id="part-'+i+'">'+content+'<div class="toolbar">'+(l===2?'<button data-action="toggle-skeleton" data-part="'+i+'">'+(state.skeletonHidden[i]?'显示骨架':'隐藏骨架')+'</button>':'')+(cloze?'<button data-action="check-part" data-part="'+i+'">检查本段</button>':'')+'<button data-action="reveal-essay" data-part="'+i+'">'+(revealed?'隐藏答案':'显示答案')+'</button><button data-action="part-cn" data-part="'+i+'">'+(cn?'隐藏中文':'中文提示')+'</button></div><div id="fb-'+i+'" class="cloze-feedback"></div>'+(revealed?'<div class="revealed-original">'+esc(p.ko)+'</div>':'')+'<div id="cn-'+i+'" class="essay-translation '+(cn?'':'hidden')+'">'+esc(p.zh)+'</div>'+(cloze||l===5?'<div class="toolbar"><button data-action="card-retry" data-part="'+i+'">清空本段重练</button>'+(cloze?'<button data-action="reroll" data-part="'+i+'">重新随机挖空</button>':'')+'</div>':'')+'</article>'+(l===2?'<p class="caption">按关键词顺序口头复述，或先隐藏骨架试着回忆，再核对原文。</p>':'')+cardMap(e,state.cardPos)+(cardStats(e,l).percent===100?'<div class="card" style="background:#edf1ea"><strong>本级全部完成！</strong>'+(l<5?'<div class="toolbar"><button class="primary" data-action="level" data-level="'+(l+1)+'">进入下一级 ›</button></div>':'<p class="caption">已完成本题全部默写卡片，可以继续复习或返回六题目录。</p>')+'</div>':'')+'<p class="caption">完成本段可累计进度；下一段仅翻页，不会计为已完成。</p>'+cardPager(e));
+}
+function moveCard(pos,mark=false){
+ const e=essays[state.essayId-1],cards=cardsFor(e),l=state.level;if(l<2||!cards.length)return;persistRecall();
+ const before=cardStats(e,l).count;
+ if(mark)writeProgress(e,l,true);
+ const stats=cardStats(e,l);
+ if(mark&&before<cards.length&&stats.count===cards.length){state.essayRevealed={};essayRender();flash('本题 L'+l+' 全部 '+cards.length+' 段完成！');return}
+ if(mark&&state.cardPos===cards.length-1){const next=cards.findIndex(c=>!stats.done.includes(c.key));if(next>=0)pos=next}
+ state.cardPos=Math.max(0,Math.min(cards.length-1,pos));state.essayRevealed={};writeProgress(e,l);essayRender();
+}
+function clearCard(i,reroll=false){
+ persistRecall();for(const k of Object.keys(state.recalled))if(k===String(i)||k.startsWith(i+'-'))delete state.recalled[k];
+ delete state.essayRevealed[i];if(reroll)makeBlanks(i);essayRender();flash(reroll?'本段已生成新挖空':'本段已清空，可以再背一遍');
+}
 
 let essayEdit=null;
 function startEssayEdit(part=-1){
-  persistRecall();
+  stashEssaySession();
   updateTimer();state.timerEnd=null;
   const e=essays[state.essayId-1];
   essayEdit={id:e.id,parts:copyParts(e.parts),mode:'parts',open:part};
@@ -74,7 +175,9 @@ function readEditorParts(){
     const ko=document.getElementById('edit-ko-'+i)?.value??p.ko;
     const zh=document.getElementById('edit-zh-'+i)?.value??p.zh;
     const kind=document.getElementById('edit-kind-'+i)?.value??String(p.heading?p.level:0);
-    return {ko:ko.trim(),zh:zh.trim(),heading:kind!=='0',level:Number(kind)};
+    const sk=document.getElementById('edit-skeleton-'+i)?.value?.trim()||'',original=(p.skeleton||[]).join('\n');
+    const keep=kind==='0'&&sk&&(ko.trim()===p.ko||sk!==original)?sk.split(/\n+/).map(x=>x.trim()).filter(Boolean):null;
+    return {ko:ko.trim(),zh:zh.trim(),heading:kind!=='0',level:Number(kind),...(keep?.length?{skeleton:keep}:{})};
   });
 }
 function splitParagraphs(s){
@@ -97,7 +200,7 @@ function readBulkParts(allowBlank=false,quiet=false){
   if(!ko.length)return fail('韩语答案不能为空。');
   if(ko.length>200)return fail('每题最多200段。');
   if(zh.length!==ko.length&&(zh.length!==0||!allowBlank))return fail('韩中段落数不一致（韩语 '+ko.length+' 段，中文 '+zh.length+' 段）。请按空行分段并保持对应。若不需要中文，请清空中文整栏。');
-  return ko.map((k,i)=>{const level=headingType(k,essayEdit.parts);return {ko:k,zh:zh[i]||'',heading:level!==0,level}});
+  return ko.map((k,i)=>{const level=headingType(k,essayEdit.parts);const prior=essayEdit.parts.find(p=>p.ko===k)||defaultEssayParts[essayEdit.id].find(p=>p.ko===k);return {ko:k,zh:zh[i]||'',heading:level!==0,level,...(level===0&&prior?.skeleton?.length?{skeleton:[...prior.skeleton]}:{})}});
 }
 function currentEditParts(quiet=false){
  return essayEdit.mode==='bulk'?readBulkParts(true,quiet):readEditorParts();
@@ -109,8 +212,8 @@ function editChanged(){
 function renderEssayEditor(){
  const e=essays[essayEdit.id-1],bulk=essayEdit.mode==='bulk';
  const content=bulk?'<div class="bulk-editor"><div class="card"><label for="bulk-ko">韩语全文</label><textarea id="bulk-ko" spellcheck="false" aria-label="韩语全文">'+esc(essayEdit.parts.map(p=>p.ko).join('\n\n'))+'</textarea><label for="bulk-zh">中文全文</label><textarea id="bulk-zh" spellcheck="false" aria-label="中文全文">'+esc(essayEdit.parts.map(p=>p.zh).join('\n\n'))+'</textarea><p class="caption">整题粘贴时，韩中各段之间留一个空行，顺序和数量对应。只需要韩语时可清空中文整栏。</p></div></div>':
- essayEdit.parts.map((p,i)=>'<details class="edit-panel" id="edit-part-'+i+'" '+(essayEdit.open===i?'open':'')+'><summary>'+esc(p.ko.slice(0,65))+(p.ko.length>65?'…':'')+'</summary><label for="edit-kind-'+i+'">段落类型</label><select class="edit-kind" id="edit-kind-'+i+'"><option value="0"'+(!p.heading?' selected':'')+'>正文（参与随机填空）</option><option value="2"'+(p.heading&&p.level===2?' selected':'')+'>一级标题</option><option value="3"'+(p.heading&&p.level!==2?' selected':'')+'>二级标题</option></select><label for="edit-ko-'+i+'">韩语</label><textarea id="edit-ko-'+i+'" spellcheck="false" aria-label="韩语第'+(i+1)+'段">'+esc(p.ko)+'</textarea><label for="edit-zh-'+i+'">中文</label><textarea id="edit-zh-'+i+'" spellcheck="false" aria-label="中文第'+(i+1)+'段">'+esc(p.zh)+'</textarea><div class="toolbar edit-actions"><button data-action="edit-add" data-part="'+i+'">下方插入</button><button data-action="edit-up" data-part="'+i+'"'+(!i?' disabled':'')+'>上移</button><button data-action="edit-down" data-part="'+i+'"'+(i===essayEdit.parts.length-1?' disabled':'')+'>下移</button><button data-action="edit-remove" data-part="'+i+'">删除</button></div></details>').join('')+'<button data-action="edit-add" data-part="'+(essayEdit.parts.length-1)+'">＋ 添加段落</button>';
- show('<div class="essay-editor"><button class="back" data-action="edit-cancel">‹ 返回答案</button><h1>编辑第 '+e.id+' 题</h1><p class="subline">直接改韩语和中文 · 保存后所有背诵模式同步更新</p><p class="edit-status">仅保存在当前浏览器；不会修改 GitHub 仓库。清除网站数据或换设备可能丢失自定义内容。</p><div class="toolbar"><button class="'+(!bulk?'primary':'')+'" data-action="edit-mode" data-mode="parts">逐段编辑</button><button class="'+(bulk?'primary':'')+'" data-action="edit-mode" data-mode="bulk">整题替换</button><button class="primary" data-action="edit-save">保存答案</button></div><div class="note" id="edit-error" hidden role="alert"></div>'+content+'<div class="edit-toolbar"><div class="toolbar"><button class="primary" data-action="edit-save">保存答案</button><button data-action="edit-cancel">取消</button><button data-action="edit-reset">恢复内置答案</button></div></div></div>');
+ essayEdit.parts.map((p,i)=>'<details class="edit-panel" id="edit-part-'+i+'" '+(essayEdit.open===i?'open':'')+'><summary>'+esc(p.ko.slice(0,65))+(p.ko.length>65?'…':'')+'</summary><label for="edit-kind-'+i+'">段落类型</label><select class="edit-kind" id="edit-kind-'+i+'"><option value="0"'+(!p.heading?' selected':'')+'>正文（参与随机填空）</option><option value="2"'+(p.heading&&p.level===2?' selected':'')+'>一级标题</option><option value="3"'+(p.heading&&p.level!==2?' selected':'')+'>二级标题</option></select><label for="edit-ko-'+i+'">韩语</label><textarea id="edit-ko-'+i+'" spellcheck="false" aria-label="韩语第'+(i+1)+'段">'+esc(p.ko)+'</textarea><label for="edit-zh-'+i+'">中文</label><textarea id="edit-zh-'+i+'" spellcheck="false" aria-label="中文第'+(i+1)+'段">'+esc(p.zh)+'</textarea>'+(!p.heading?'<label>关键词骨架（每行一组，可手动编辑）</label><textarea id="edit-skeleton-'+i+'" spellcheck="false" aria-label="本段骨架">'+esc((p.skeleton||defaultEssayParts[e.id].find(x=>x.ko===p.ko)?.skeleton||[]).join('\n'))+'</textarea>':'')+'<div class="toolbar edit-actions"><button data-action="edit-add" data-part="'+i+'">下方插入</button><button data-action="edit-up" data-part="'+i+'"'+(!i?' disabled':'')+'>上移</button><button data-action="edit-down" data-part="'+i+'"'+(i===essayEdit.parts.length-1?' disabled':'')+'>下移</button><button data-action="edit-remove" data-part="'+i+'">删除</button></div></details>').join('')+'<button data-action="edit-add" data-part="'+(essayEdit.parts.length-1)+'">＋ 添加段落</button>';
+ show('<div class="essay-editor"><button class="back" data-action="edit-cancel">‹ 返回答案</button><h1>编辑第 '+e.id+' 题</h1><p class="subline">直接改韩语和中文 · 保存后所有背诵模式同步更新</p><p class="edit-status">仅保存在当前浏览器；不会修改 GitHub 仓库。清除网站数据或换设备可能丢失自定义内容。</p><div class="toolbar"><button class="'+(!bulk?'primary':'')+'" data-action="edit-mode" data-mode="parts">逐段编辑</button><button class="'+(bulk?'primary':'')+'" data-action="edit-mode" data-mode="bulk">整题替换</button><button class="primary" data-action="edit-save">保存答案</button></div><div class="note" id="edit-error" hidden role="alert"></div>'+content+'<div class="edit-toolbar"><div class="toolbar"><button class="primary" data-action="edit-save">保存答案</button><button data-action="edit-cancel">取消</button><button data-action="edit-reset">恢复内置答案</button>'+(validParts(db.essayOverrideBackupV12[e.id])?'<button data-action="edit-restore-old">恢复升级前自定义稿</button>':'')+'</div></div></div>');
 }
 function switchEditMode(mode){
  if(mode===essayEdit.mode)return;
@@ -132,7 +235,7 @@ function saveEssayEdit(){
  const id=essayEdit.id;
  const updated={...db,essayOverrides:{...db.essayOverrides,[id]:copyParts(p)}};
  try{localStorage.setItem(KEY,JSON.stringify(updated))}catch{flash('存储失败，当前答案尚未保存。请检查浏览器存储。');return}
- db=updated;essays[id-1].parts=copyParts(p);essayEdit=null;essayOpen(id,1);flash('答案已保存，填空和模拟考试同步更新');
+ db=updated;essays[id-1].parts=copyParts(p);for(const k of Object.keys(state.essaySessions))if(k.startsWith(id+'-'))delete state.essaySessions[k];essayEdit=null;essayOpen(id,1);flash('答案已保存，填空和模拟考试同步更新');
 }
 function cancelEssayEdit(){
  if(editChanged()&&!confirm('有未保存的修改，确定放弃？'))return;
@@ -143,11 +246,11 @@ function resetEssayEdit(){
  const id=essayEdit.id,next={...db.essayOverrides};delete next[id];
  const updated={...db,essayOverrides:next};
  try{localStorage.setItem(KEY,JSON.stringify(updated))}catch{flash('存储失败，未恢复默认答案');return}
- db=updated;essays[id-1].parts=copyParts(defaultEssayParts[id]);essayEdit=null;essayOpen(id,1);flash('已恢复内置答案');
+ db=updated;essays[id-1].parts=copyParts(defaultEssayParts[id]);for(const k of Object.keys(state.essaySessions))if(k.startsWith(id+'-'))delete state.essaySessions[k];essayEdit=null;essayOpen(id,1);flash('已恢复内置答案');
 }
 
 function persistRecall(){document.querySelectorAll('.blank').forEach(x=>state.recalled[x.dataset.p+'-'+x.dataset.t]=x.value);document.querySelectorAll('[data-recall]').forEach(x=>state.recalled[x.dataset.recall]=x.value)}
-function checkPart(i,reveal=false){const ins=[...document.querySelectorAll('#part-'+i+' .blank')];let count=0,missing=[];for(const x of ins){const ok=norm(x.value)===norm(x.dataset.ans)&&!!norm(x.value);x.classList.toggle('correct',ok);x.classList.toggle('incorrect',!ok&&!reveal);if(ok)count++;else missing.push(x.dataset.ans);if(reveal&&!ok){x.value=x.dataset.ans;x.classList.remove('incorrect');x.classList.add('revealed')}}if(ins.length){document.getElementById('fb-'+i).textContent=count+'/'+ins.length+' 正确'+(missing.length?' · 正确答案：'+missing.join(' / '):'');}return [count,ins.length]}
+function checkPart(i){const ins=[...document.querySelectorAll('#part-'+i+' .blank')];let count=0;for(const x of ins){const ok=norm(x.value)===norm(x.dataset.ans)&&!!norm(x.value);x.classList.toggle('correct',ok);x.classList.toggle('incorrect',!ok);if(ok)count++}const fb=document.getElementById('fb-'+i);if(fb&&ins.length)fb.textContent=count+'/'+ins.length+' 正确'+(count===ins.length?' · 太棒了！':' · 可以继续填写，或显示答案核对。');return[count,ins.length]}
 function updateTimer(){const t=document.getElementById('timer');if(state.timerEnd){state.timerRemain=Math.max(0,Math.ceil((state.timerEnd-Date.now())/1000));if(!state.timerRemain){state.timerEnd=null;flash('20分钟到，开始核对答案。')}}if(t)t.textContent=timeText(state.timerRemain)}
 setInterval(updateTimer,500);
 function listening(kind){state.view=kind==='motif'?'motifs':'listen';state.reviewKind=kind;const isM=kind==='motif';show('<h1>'+(isM?'主导动机':'歌剧作品听辨')+'</h1><p class="subline">'+(isM?'22 个指定 Leitmotiv · 英文标题默写':'30 首作品 · 体裁、流派、作曲家与音乐特点')+'</p><div class="toolbar"><button class="primary" data-action="quiz-start" data-kind="'+kind+'" data-count="10">随机 10 题</button><button data-action="quiz-start" data-kind="'+kind+'" data-count="'+(isM?22:30)+'">全部练习</button><button data-nav="'+(isM?'listen':'motifs')+'">'+(isM?'歌剧听辨':'主导动机')+'</button></div><input class="input search" id="filter" placeholder="'+(isM?'搜索编号或标题':'搜索作品或作曲家')+'" aria-label="查找曲目"><div id="tracklist">'+renderList(kind,'')+'</div>'+(isM?'<a href="'+playlist+'" target="_blank" rel="noopener">教授提供的原始播放列表</a>':''))}
@@ -188,7 +291,7 @@ return {kind:'track',id:t.id,start:pick(nodesFor('track',t)),prompt:selected[0],
 function makeMotifQ(t){return {kind:'motif',id:t.id,start:0,prompt:'이 유도동기의 제목을 쓰시오.',correct:t.title}}
 function beginQuiz(items,mode){if(!items.length){flash('没有可练习的题目');return}state.quiz={items,mode,answers:{},submitted:false,started:Date.now()};state.quizPos=0;state.view='quiz';quizRender()}
 function quizStart(kind,n){const arr=kind==='motif'?motifs:tracks;beginQuiz(shuffle(arr).slice(0,n).map(kind==='motif'?makeMotifQ:genQ),'practice')}
-function mock(){show('<h1>模拟考试</h1><p class="subline">Listening · 30题</p><div class="card" style="background:#fefde1"><h2>完整听辨模拟</h2><p class="muted">随机曲目、随机考点、随机片段。交卷后统一评分。</p><div class="toolbar"><select id="ratio" aria-label="题量配比"><option value="6">24首歌剧 + 6个动机</option><option value="5">25首歌剧 + 5个动机</option></select><button class="primary" data-action="mock-start">开始 30 题</button></div></div><div class="card"><h2>论述题 · 限时回忆</h2><p class="muted">抽一道题，20分钟内默写或手写。之后逐段核对，不用每次完整模拟三小时。</p><button class="primary" data-action="essay-mock" style="margin-top:12px">随机一道论述题</button></div><p class="note">YouTube 原生播放器有时会显示视频标题，请尽量聆听而不看播放器。若需完全盲听，可在曲目详情导入自己的本地音频。</p>')}
+function mock(){show('<h1>模拟考试</h1><p class="subline">Listening · 30题</p><div class="card" style="background:#fefde1"><h2>完整听辨模拟</h2><p class="muted">随机曲目、随机考点、随机片段。交卷后统一评分。</p><div class="toolbar"><select id="ratio" aria-label="题量配比"><option value="6">24首歌剧 + 6个动机</option><option value="5">25首歌剧 + 5个动机</option></select><button class="primary" data-action="mock-start">开始 30 题</button></div></div><div class="card"><h2>论述题 · 限时回忆</h2><p class="muted">抽一道题，20分钟内逐段默写或手写。每段都能独立核对。</p><button class="primary" data-action="essay-mock" style="margin-top:12px">随机一道论述题</button></div><p class="note">YouTube 原生播放器有时会显示视频标题，请尽量聆听而不看播放器。若需完全盲听，可在曲目详情导入自己的本地音频。</p>')}
 function quizRender(){const session=state.quiz;if(!session||session.submitted){go('mock');return}const q=session.items[state.quizPos],answer=session.answers[state.quizPos],t=vt(q.kind,q.id),completed=Object.values(session.answers).filter(x=>x!==undefined&&String(x).trim()).length;
 show('<section class="quiz"><div class="between"><button class="back" data-action="exit-quiz">‹ 退出练习</button><span class="pill">'+(session.mode==='mock'?'模拟考试':'随机自测')+'</span></div><div class="between"><h1>第 '+(state.quizPos+1)+' / '+session.items.length+' 题</h1><span class="caption">已答 '+completed+'</span></div><div class="progressbar"><span style="width:'+Math.round(completed/session.items.length*100)+'%"></span></div><div class="card"><div class="questiontext">'+esc(q.prompt)+'</div><div id="playerwrap" class="playerwrap">'+placeholder()+'</div><div class="toolbar"><button data-action="play">重播片段</button>'+(q.kind==='track'?'<button data-action="another-clip">另一片段</button>':'')+'<button data-action="external-audio">外部打开</button></div>'+(q.kind==='motif'?'<label>输入英文原视频小标题</label><input class="input" id="motif-answer" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Leitmotiv title" value="'+esc(answer||'')+'">':'<div class="options">'+q.options.map((x,i)=>'<button data-action="answer" data-option="'+i+'" class="'+(answer===x?'selected':'')+'"><span class="option-letter">'+(i===0?'A':'B')+'</span>'+esc(x)+'</button>').join('')+'</div>')+'</div><div class="between"><button data-action="prev-q" '+(state.quizPos===0?'disabled':'')+'>上一题</button>'+(state.quizPos===session.items.length-1?'<button class="primary" data-action="submit-quiz">交卷</button>':'<button class="primary" data-action="next-q">下一题</button>')+'</div><div class="card"><div class="dots">'+session.items.map((_,i)=>'<button class="'+(session.answers[i]?'done ':'')+(i===state.quizPos?'current':'')+'" data-action="jump" data-index="'+i+'">'+(i+1)+'</button>').join('')+'</div></div><button data-action="submit-quiz">提前交卷</button></section>')}
 function refreshQuizProgress(){if(state.view!=='quiz')return;const n=Object.values(state.quiz.answers).filter(x=>String(x??'').trim()).length;const el=document.querySelector('.quiz .between:nth-of-type(2) .caption');if(el)el.textContent='已答 '+n;const bar=document.querySelector('.quiz .progressbar span');if(bar)bar.style.width=Math.round(n/state.quiz.items.length*100)+'%';document.querySelectorAll('.dots button').forEach((x,i)=>x.classList.toggle('done',!!String(state.quiz.answers[i]??'').trim()))}
@@ -198,7 +301,7 @@ function submitQuiz(){const session=state.quiz;if(!session||session.submitted)re
 function results(){const session=state.quiz;let score=session.items.filter((q,i)=>assess(q,session.answers[i])||session.overrides?.[i]).length;show('<h1>考试结果</h1><div class="card"><div class="score">'+score+' / '+session.items.length+'</div><p class="muted">正确率 '+Math.round(100*score/session.items.length)+'% · 用时 '+timeText(Math.round((Date.now()-session.started)/1000))+'</p><div class="toolbar"><button class="primary" data-action="retry-missed">只练错题</button><button data-nav="mock">再来一次</button><button data-nav="wrong">错题本</button></div></div>'+session.items.map((q,i)=>{let t=vt(q.kind,q.id),a=session.answers[i],ok=assess(q,a)||session.overrides?.[i];return '<div class="card"><div class="between"><span class="caption">第 '+(i+1)+' 题</span><span class="'+(ok?'yes':'no')+'">'+(ok?'正确':'错误')+'</span></div><h3>'+esc(t.title)+(q.kind==='track'?' · '+esc(t.work):'')+'</h3><p>'+esc(q.prompt)+'</p><p class="muted">你的答案：'+esc(a||'未答')+'</p><p class="yes">正确答案：'+esc(q.correct)+'</p><div class="toolbar"><button data-action="review" data-kind="'+q.kind+'" data-id="'+q.id+'">复习音源</button>'+(q.kind==='motif'&&!ok?'<button data-action="self-correct" data-index="'+i+'">同义答案自评正确</button>':'')+'</div></div>'}).join(''))}
 function wrong(){state.view='wrong';const entries=Object.values(db.wrong).sort((a,b)=>a.due-b.due),due=entries.filter(w=>w.due<=Date.now());show('<h1>错题本</h1><p class="subline">按遗忘间隔安排复习：10分钟 → 1小时 → 4小时 → 次日。</p><div class="toolbar"><button class="primary" data-action="wrong-quiz">复习到期 '+due.length+' 项</button><button data-action="wrong-all">练习全部 '+entries.length+' 项</button></div>'+(entries.length?entries.map(w=>{let t=vt(w.kind,w.id);return '<button class="listrow" data-action="review" data-kind="'+w.kind+'" data-id="'+w.id+'"><span class="index">'+w.id+'</span><span class="info"><span class="title">'+esc(t.title)+'</span><span class="subtitle">'+(w.kind==='motif'?'Leitmotiv':esc(t.composer+' · '+t.work))+' · 错 '+w.miss+' 次</span></span><span class="caption">'+(w.due<=Date.now()?'已到期':'待复习')+'</span></button>'}).join(''):'<p class="empty">暂时没有错题。</p>'))}
 function saveSource(){const [kind,t]=nowItem(),v=document.querySelector('#source-edit').value.trim();let id=v;if(!/^[\w-]{11}$/.test(v)){try{let u=new URL(v);id=u.hostname.includes('youtu.be')?u.pathname.slice(1):u.searchParams.get('v')||u.pathname.split('/').at(-1)}catch{}}if(!/^[\w-]{11}$/.test(id||'')){flash('请输入有效的 YouTube 视频地址或 ID');return}let n=kind==='motif'?[0]:document.querySelector('#nodes-edit').value.split(/[,，\s]+/).filter(Boolean).map(Number);if(n.some(x=>!Number.isFinite(x)||x<0)||!n.length){flash('节点请输入非负秒数');return}db.overrides[key(kind,t.id)]={video:id,nodes:[...new Set(n.map(Math.floor))]};save();flash('已保存');renderReview(kind,t.id)}
-document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.nav){if(state.view==='essay-edit'&&editChanged()&&!confirm('有未保存的修改，确定离开？'))return;if(state.view==='essay-edit')essayEdit=null;go(b.dataset.nav);return}let a=b.dataset.action, i=Number(b.dataset.part),id=Number(b.dataset.id);switch(a){
+document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.nav){if(state.view==='essay')stashEssaySession();if(state.view==='essay-edit'&&editChanged()&&!confirm('有未保存的修改，确定离开？'))return;if(state.view==='essay-edit')essayEdit=null;go(b.dataset.nav);return}let a=b.dataset.action, i=Number(b.dataset.part),id=Number(b.dataset.id);switch(a){
 case 'open-essay':essayOpen(id);break;
 case 'edit-essay':startEssayEdit();break;
 case 'edit-essay-part':startEssayEdit(i);break;
@@ -207,17 +310,20 @@ case 'edit-add':case 'edit-up':case 'edit-down':case 'edit-remove':changeEditPar
 case 'edit-save':saveEssayEdit();break;
 case 'edit-cancel':cancelEssayEdit();break;
 case 'edit-reset':resetEssayEdit();break;
-case 'level':persistRecall();state.level=+b.dataset.level;state.cn=state.level===1;state.partCN={};state.essayRevealed={};state.recalled={};makeBlanks();essayRender();break;
-case 'reroll':state.recalled={};makeBlanks();essayRender();flash('已生成新的挖空');break;
-case 'toggle-cn':persistRecall();state.cn=!state.cn;state.partCN={};document.querySelectorAll('.essay-translation').forEach(x=>x.classList.toggle('hidden',!state.cn));document.querySelectorAll('[data-action="part-cn"]').forEach(x=>x.textContent=state.cn?'隐藏中文':'中文提示');b.textContent=state.cn?'隐藏全部中文':'显示全部中文';break;
+case 'edit-restore-old':if(validParts(db.essayOverrideBackupV12[essayEdit.id])&&confirm('将升级前的自定义稿载入编辑器？保存后才生效。')){essayEdit.parts=copyParts(db.essayOverrideBackupV12[essayEdit.id]);essayEdit.mode='parts';essayEdit.open=-1;renderEssayEditor()}break;
+case 'level':if(+b.dataset.level!==state.level){stashEssaySession();activateLevel(+b.dataset.level)}break;
+case 'card-step':moveCard(state.cardPos+Number(b.dataset.step));break;
+case 'card-jump':moveCard(Number(b.dataset.index));break;
+case 'card-done':moveCard(state.cardPos+1,true);break;
+case 'card-retry':clearCard(i);break;
+case 'reroll':clearCard(i,true);break;
+case 'toggle-skeleton':persistRecall();state.skeletonHidden[i]=!state.skeletonHidden[i];essayRender();break;
+case 'toggle-cn':persistRecall();state.cn=!state.cn;state.partCN={};essayRender();break;
 case 'part-cn':state.partCN[i]=!(state.partCN[i]??state.cn);document.getElementById('cn-'+i).classList.toggle('hidden',!state.partCN[i]);b.textContent=state.partCN[i]?'隐藏中文':'中文提示';break;
 case 'check-part':checkPart(i);break;
-case 'reveal-part':checkPart(i,true);break;
-case 'check-all':{let correct=0,total=0;for(let j=0;j<essays[state.essayId-1].parts.length;j++){let r=checkPart(j);correct+=r[0];total+=r[1]}flash('全文：'+correct+' / '+total+' 正确');break}
-case 'reveal-essay':{persistRecall();state.essayRevealed[i]=!state.essayRevealed[i];const part=document.getElementById('part-'+i),text=part.querySelector('.essay-ko'),ko=essays[state.essayId-1].parts[i].ko;let old=text.querySelector('.revealed-original');if(old)old.remove();if(state.essayRevealed[i]){const div=document.createElement('div');div.className='revealed-original';div.style.marginTop='10px';div.textContent=ko;text.appendChild(div)}b.textContent=state.essayRevealed[i]?'隐藏原文':'核对韩语';break}
+case 'reveal-essay':{persistRecall();state.essayRevealed[i]=!state.essayRevealed[i];const part=document.getElementById('part-'+i),old=part.querySelector('.revealed-original');if(old)old.remove();if(state.essayRevealed[i]){const div=document.createElement('div');div.className='revealed-original';div.textContent=essays[state.essayId-1].parts[i].ko;part.insertBefore(div,document.getElementById('cn-'+i))}b.textContent=state.essayRevealed[i]?'隐藏答案':'显示答案';break}
 case 'timer':if(state.timerEnd){updateTimer();state.timerEnd=null;b.textContent='继续计时'}else{if(!state.timerRemain)state.timerRemain=1200;state.timerEnd=Date.now()+state.timerRemain*1000;b.textContent='暂停计时'}break;
 case 'timer-reset':state.timerEnd=null;state.timerRemain=1200;updateTimer();document.querySelector('[data-action="timer"]').textContent='20分钟计时';break;
-case 'essay-complete':{let old=db.essay[state.essayId]||{level:0};db.essay[state.essayId]={level:Math.max(old.level,state.level),last:Date.now()};save();flash('已保存本级完成记录');break}
 case 'review':renderReview(b.dataset.kind,id);break;
 case 'review-step':reviewStep(Number(b.dataset.step));break;
 case 'play':play(undefined,state.view!=='quiz');break;
@@ -230,7 +336,7 @@ case 'source-reset':{const[k,t]=nowItem();delete db.overrides[key(k,t.id)];save(
 case 'audio-delete':{const[k,t]=nowItem();audioIO('delete',key(k,t.id)).then(()=>{delete db.localAudio[key(k,t.id)];save();flash('本地音频已移除')}).catch(()=>flash('无法访问本地音频'));break}
 case 'quiz-start':quizStart(b.dataset.kind,+b.dataset.count);break;
 case 'mock-start':{const n=+document.querySelector('#ratio').value;beginQuiz([...shuffle(tracks).slice(0,30-n).map(genQ),...shuffle(motifs).slice(0,n).map(makeMotifQ)],'mock');break}
-case 'essay-mock':essayOpen(pick(essays).id,4);state.timerEnd=Date.now()+1200e3;document.querySelector('[data-action="timer"]').textContent='暂停计时';updateTimer();break;
+case 'essay-mock':essayOpen(pick(essays).id,5,true);state.timerEnd=Date.now()+1200e3;document.querySelector('[data-action="timer"]').textContent='暂停计时';updateTimer();break;
 case 'answer':{const q=state.quiz.items[state.quizPos];state.quiz.answers[state.quizPos]=q.options[+b.dataset.option];document.querySelectorAll('.options button').forEach(x=>x.classList.toggle('selected',x===b));refreshQuizProgress();break}
 case 'prev-q':state.quizPos=Math.max(0,state.quizPos-1);quizRender();break;
 case 'next-q':state.quizPos=Math.min(state.quiz.items.length-1,state.quizPos+1);quizRender();break;
