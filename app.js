@@ -272,33 +272,215 @@ if(local){activeObjectURL=URL.createObjectURL(local);box.innerHTML='<audio id="n
 const id=videoFor(kind,t),params=new URLSearchParams({autoplay:'1',playsinline:'1',rel:'0',start:String(Math.max(0,start)),enablejsapi:'1',origin:location.origin});if(state.view==='quiz'&&kind==='track'&&!full)params.set('end',String(Math.max(0,start)+35));box.innerHTML='<iframe id="ytframe" title="YouTube 音乐播放器" src="https://www.youtube.com/embed/'+encodeURIComponent(id)+'?'+params+'" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';attachYT(box,start,kind,full)}
 function attachYT(box,start,kind,full){if(!window.YT?.Player){if(!document.getElementById('yt-api')){const s=document.createElement('script');s.id='yt-api';s.src='https://www.youtube.com/iframe_api';document.head.appendChild(s)}window.onYouTubeIframeAPIReady=()=>{if(box===document.getElementById('playerwrap'))attachYT(box,start,kind,full)};return}
 try{activePlayer=new YT.Player('ytframe',{events:{onReady:ev=>{if(box!==document.getElementById('playerwrap'))return;const dur=ev.target.getDuration?.();if(kind==='track'&&dur&&start>dur-20){ev.target.seekTo(Math.max(0,dur-35),true)}},onError:()=>{if(box!==document.getElementById('playerwrap'))return;flash('该录音可能禁止嵌入，尝试外部打开或在曲目详情换源。')},onStateChange:ev=>{if(ev.data===1&&kind==='track'){let duration=ev.target.getDuration?.();if(duration&&start>duration-20&&ev.target.getCurrentTime()>duration-15)ev.target.seekTo(Math.max(0,duration-35),true)}}}})}catch{}}
-function genQ(t){const sameCountry=t.composer==='R. Wagner'?['C. M. Weber','G. Meyerbeer']:t.composer==='C. M. Weber'?['R. Wagner','O. Nicolai']:t.composer==='O. Nicolai'?['C. M. Weber','F. Flotow']:t.composer==='F. Flotow'?['O. Nicolai','C. M. Weber']:t.composer==='G. Meyerbeer'?['G. Rossini','R. Wagner']:['G. Donizetti','G. Rossini','V. Bellini','G. Verdi','P. Mascagni','R. Leoncavallo'].filter(x=>x!==t.composer);
-const alternatives=tracks.filter(x=>x.composer===t.composer&&x.work!==t.work);const workOther=pick((alternatives.length?alternatives:tracks.filter(x=>x.work!==t.work))).work;
-let styleOther=t.style==='Bel Canto'?'Verismo':t.style==='Verismo'?'Bel Canto':t.style==='Musikdrama'?'독일 낭만주의 오페라':t.style==='독일 낭만주의 오페라'?'Musikdrama':t.style.startsWith('Verdi')?pick(['Verdi 초기','Verdi 중기','Verdi 후기','Verdi 말기'].filter(s=>s!==t.style)):t.style==='프랑스 Grand Opera'?'이탈리아 Verismo':t.style==='Romantic Overture'?'Baroque Overture':t.style==='이탈리아 오페라 양식'?'독일 Musikdrama':'Wagner 말기 Musikdrama';
-let genreOther=t.genre.includes('Opera Buffa')?'Opera Seria':t.genre==='Opera Seria'?'Opera Buffa':t.genre==='Opera Semiseria'?'Musikdrama':t.genre==='비극적 오페라'?'희극적 오페라':t.genre==='Musikdrama'?'Opera Buffa':t.genre.includes('Grand Opera')?'Opera Buffa':t.genre==='독일 낭만주의 오페라'?'Musikdrama':t.genre.includes('희극')?'비극적 오페라':t.genre==='Verismo'?'Bel Canto':'프랑스 오페라';
-let formOther=t.form.includes('아리아')?(t.form.includes('테너')?'바리톤 아리아':t.form.includes('바리톤')?'테너 아리아':t.form.includes('소프라노')?'테너 아리아':'합창'):t.form.includes('합창')?'독창':t.form.includes('중창')||t.form.includes('앙상블')?'독창':t.form==='서곡'||t.form==='전주곡'||t.form==='간주곡'||t.form==='장송행진곡'?'성악 아리아':'독창 아리아';
-const pool=[
-['이 오페라의 양식은 무엇인가?',t.style,styleOther,4],
-['이 오페라의 장르 또는 성격은 무엇인가?',t.genre,genreOther,4],
-['이 음악의 특징으로 알맞은 것은?',t.feature[0],t.feature[1],4],
-['이 곡의 형식 또는 성악 편성은 무엇인가?',t.form,formOther,3],
-['작곡가는 누구인가?',t.composer,pick(sameCountry),2],
-['어느 오페라에 나오는 음악인가?',t.work,workOther,1],
-['이 작품이 작곡된 시대는?', '19세기 낭만주의 시대','18세기 고전주의 시대',1]
-].filter(x=>norm(x[1])!==norm(x[2]));
-const total=pool.reduce((a,x)=>a+x[3],0);let r=Math.random()*total;let selected=pool.find(x=>((r-=x[3])<0))||pool[0];
-return {kind:'track',id:t.id,start:pick(nodesFor('track',t)),prompt:selected[0],correct:selected[1],options:shuffle([selected[1],selected[2]])}}
+// The professor's lecture vocabulary and passage-specific distinctions.
+// [prompt, correct option, contrasting option, short rationale, lecture slide]
+const QSTYLE='이 곡이 속한 오페라의 양식은 무엇인가?';
+const QGENRE='이 곡이 속한 오페라의 장르로 알맞은 것은?';
+const QTERM='이 곡과 가장 직접적으로 관련된 음악사적 용어는?';
+const QFEAT='이 곡 또는 작품의 음악적 특징으로 더 알맞은 것은?';
+const QCONTEXT='이 곡이 속한 작품의 역사적·문화적 배경으로 알맞은 것은?';
+const QPERIOD='이 작품은 작곡가의 창작 시기 중 어느 시기에 해당하는가?';
+const QLECTURE='강의에서 이 청취곡을 어떤 특징의 예로 제시했는가?';
+const academicBank={
+1:[
+[QLECTURE,'operatic madness','Amor violento','Lucia의 Mad scene은 여주인공의 광기와 기교적 표현의 예이다.','8강 14쪽'],
+[QSTYLE,'Bel Canto','Verismo','19세기 전반 이탈리아의 Bel Canto 오페라이다.','7강 12–13쪽'],
+[QFEAT,'화려한 기교적 장식음과 인물의 심리 묘사','무한선율과 관현악 중심의 극적 구조','Bel Canto 후기의 광기 장면은 성악 기교로 인물의 심리를 표현한다.','8강 3·14쪽'],
+['이 장면을 포함한 작품의 극적 성격은?','비극적·낭만적 드라마','희극적 상황과 행복한 결말','Lucia di Lammermoor는 비극적 사랑을 다룬다.','8강 14–16쪽'],
+[QFEAT,'이탈리아적 서정성을 바탕으로 한 극적 전개','프랑스 Grand Opéra의 볼거리 중심 구성','Donizetti는 풍부한 선율과 극적 전개를 중시하였다.','8강 15–16쪽']],
+2:[
+[QLECTURE,'Amor violento','operatic madness','Edgardo의 마지막 아리아는 죽음(파국)으로 향하는 사랑의 예이다.','8강 14쪽'],
+[QSTYLE,'Bel Canto 후기(1830년대 이후)','19세기 말 Verismo','Lucia di Lammermoor는 1835년 작품이다.','8강 13–16쪽'],
+['이 곡에서 드러나는 Donizetti 오페라의 특징은?','극단적이고 폭력적인 성격의 사랑','흥겨움(Delight)을 기본 목표로 한 희극적 음악','Donizetti는 비극적 사랑을 서정적인 성악 선율로 표현하였다.','8강 15쪽'],
+[QCONTEXT,'19세기 전반 이탈리아 작곡가들의 파리 오페라 진출','19세기 말 사실주의와 과학주의의 확산','1830년대 이후 Bel Canto는 극적 성악 표현을 강화하였다.','8강 13쪽']],
+3:[
+[QLECTURE,'Buffa와 Seria의 요소를 결합한 Semiseria적 경향','현실을 미화하지 않는 Verismo','강의는 이 아리아를 코믹함과 감성의 결합 사례로 제시한다. 작품 자체는 Opera Buffa이다.','8강 14쪽'],
+[QGENRE,'Opera Buffa','Opera Seria','Don Pasquale는 희극 오페라이며 이 아리아는 서정적인 순간이다.','8강 14–15쪽'],
+[QSTYLE,'Bel Canto','Verismo','1843년 Donizetti의 Bel Canto 작품이다.','8강 13–15쪽'],
+[QFEAT,'희극 속 서정적이고 감성적인 표현','극 전체를 관현악으로 이끄는 무한선율','희극적 작품에서도 인물의 진지한 사랑을 아리아로 표현한다.','8강 14쪽']],
+4:[
+[QSTYLE,'Romantische Oper','Musikdrama','Weber는 독일 낭만주의 오페라를 확립하였다.','11강 5–6쪽'],
+[QCONTEXT,'독일 민족적 정체성과 민족적 정서','Risorgimento(이탈리아 통일운동)','Der Freischütz는 독일 국가주의 오페라의 상징으로 제시되었다.','11강 6쪽'],
+[QFEAT,'민요풍 멜로디를 통한 독일 민족적 감정','화려한 Cadenza 중심의 이탈리아 성악기교','사냥꾼 합창은 민요풍과 민족적 정서를 연결해 이해할 수 있다.','11강 5–6쪽'],
+['이 작품의 작곡 전통을 계승한 작곡가는?','R. Wagner','G. Verdi','Wagner는 Weber의 독일 낭만주의 전통을 계승하였다.','11강 6·11쪽'],
+[QCONTEXT,'독일 전설과 초자연적 소재','19세기 말 서민의 현실적 치정극','Der Freischütz는 전설적·초자연적 소재의 독일 낭만 오페라이다.','11강 6쪽']],
+5:[
+[QGENRE,'독일 희극 오페라','프랑스 Grand Opéra','Die lustigen Weiber von Windsor는 독일 희극 오페라이다.','11강 10쪽'],
+[QSTYLE,'독일 낭만주의 오페라','Wagner 후기 Musikdrama','Nicolai는 강의의 독일 낭만주의 오페라 작곡가이다.','11강 10쪽'],
+['이 작품의 성격으로 더 알맞은 것은?','낭만적 사랑과 희극적 상황','신화적 영웅과 신들의 몰락','셰익스피어의 희극을 바탕으로 한 작품이다.','11강 10쪽'],
+[QFEAT,'서정적 성악 선율을 지닌 희극적 오페라','반음계적 무한선율 중심의 악극','Nicolai의 작품은 Wagner 후기 악극과 구별된다.','11강 10·17쪽']],
+6:[
+[QGENRE,'독일 낭만적 희극 오페라','프랑스 Grand Opéra','Martha는 Flotow의 독일 낭만적 희극 오페라이다.','11강 10쪽'],
+[QSTYLE,'독일 낭만주의 오페라','Musikdrama','Flotow의 1847년 작품이다.','11강 10쪽'],
+[QFEAT,'낭만적이고 서정적인 성악 선율','관현악 주도의 무한선율','이 아리아에서는 사랑에 대한 서정적 선율이 중심이다.','11강 10·17쪽'],
+['이 작품과 같은 독일 낭만주의 전통의 희극 오페라 작곡가는?','O. Nicolai','P. Mascagni','Nicolai와 Flotow는 독일 낭만주의 오페라의 예로 함께 소개되었다.','11강 10쪽']],
+7:[
+[QPERIOD,'Verdi 중기(1849–1859)','Verdi 후기(1860–70년대)','Un ballo in maschera는 1859년 작품이다.','9강 12–15쪽'],
+[QLECTURE,'Verdian Baritone','Heldentenor','Eri tu는 강의에서 Verdian Baritone의 예로 제시된다.','9강 9·14쪽'],
+[QCONTEXT,'정치적 주제에서 내면적·개인적 주제로의 변화','Risorgimento와 관련된 애국적 합창 중심','Verdi 중기에는 인물의 내면과 개인의 갈등이 중심이 된다.','9강 13쪽'],
+['이 인물의 성악적·극적 역할로 더 알맞은 것은?','테너의 대척점에서 갈등을 유발하고 극의 흐름을 주도','Heldentenor로 신화적 영웅을 구현','Renato는 주인공과 대립하는 Verdian Baritone이다.','9강 14쪽'],
+['이 작품의 중심적 극적 갈등은?','사랑과 질투·배신 등 개인의 갈등','민족적 단결과 통일을 직접 호소하는 합창','Un ballo in maschera는 개인의 감정과 갈등을 중심으로 전개된다.','9강 13–14쪽']],
+8:[
+[QPERIOD,'Verdi 초기','Verdi 중기(1849–1859)','Nabucco는 1842년 초기 작품이다.','9강 10–11쪽'],
+[QTERM,'Risorgimento','Gesamtkunstwerk','Va, pensiero는 이탈리아 민족적 단결과 애국심의 상징이다.','9강 7·10–11쪽'],
+[QFEAT,'합창 자체로 극적 캐릭터 표현','개인의 심리 중심으로 Verdian Baritone 강화','초기 Verdi는 합창을 단순한 Back Chorus 이상으로 활용하였다.','9강 11쪽'],
+[QCONTEXT,'정치적 분열 속 이탈리아 통일운동','19세기 말 사실주의·과학주의 운동','이탈리아 통일운동과 Verdi 초기의 애국적 경향을 함께 이해한다.','9강 7·10쪽'],
+['이 합창이 상징하는 정서는?','애국심과 민족적 단결','신화적 영웅의 복수와 권력','Va, pensiero는 이탈리아의 민족적 정서와 연결된다.','9강 11쪽']],
+9:[
+[QPERIOD,'Verdi 중기(1849–1859)','Verdi 초기','La traviata는 1853년 작품이다.','9강 12–13쪽'],
+[QLECTURE,'내면적·개인적 주제','Risorgimento의 애국적 주제','Di Provenza는 강의에서 중기 주제 변화의 예이다.','9강 13쪽'],
+[QCONTEXT,'1848년 혁명 실패와 극장 검열 재개 이후의 주제 변화','19세기 초 독일 낭만주의의 민족적 정체성 확립','강의는 Verdi 중기의 주제 변화를 정치적 환경과 연결한다.','9강 13쪽'],
+['이 작곡가의 이 시기 변화가 후대에 영향을 준 사조는?','Verismo','프랑스 Grand Opéra의 형성','Verdi가 현실적·개인적 주제를 다룬 것은 후대 Verismo 발전에 영향을 주었다.','9강 13쪽']],
+10:[
+[QPERIOD,'Verdi 말기(1870년 이후)','Verdi 중기(1849–1859)','Otello는 1887년 작품으로 강의의 말기에 속한다.','9강 16쪽'],
+[QLECTURE,'Verdian Baritone','Heldentenor','Credo는 Verdian Baritone의 극적 자질을 보여주는 Iago의 아리아이다.','9강 14쪽'],
+[QFEAT,'Verismo를 예견하는 극적 표현과 Wagnerian적 취향','Bel Canto 초기 전통에 충실한 애국적 합창','강의는 Otello를 Verdi 말기의 새로운 극적 표현으로 설명한다.','9강 16쪽'],
+['이 작품의 음악적 경향과 관련된 작곡가는?','R. Wagner','G. Rossini','Otello는 Wagnerian적 취향을 보이는 Verdi 말기 작품이다.','9강 16쪽'],
+['이 인물의 특징으로 적절한 것은?','주인공과 대립하며 작품 전체의 갈등을 주도','신화적 영웅의 용맹을 구현','Iago는 Otello와 대립하며 극적 갈등을 유발한다.','9강 14쪽']],
+11:[
+[QPERIOD,'Verdi 중기(1849–1859)','Verdi 후기(1860–70년대)','Rigoletto는 1851년 중기 작품이다.','9강 13쪽'],
+[QFEAT,'네 인물의 서로 다른 감정을 동시에 표현','합창 자체로 민족적 단결을 표현','이 4중창은 네 인물의 상반된 감정과 극적 상황을 결합한다.','9강 13–14쪽'],
+[QCONTEXT,'정치적 주제에서 내면적·개인적 주제로의 변화','Grand Opera의 웅장한 스케일과 발레 중심','Rigoletto는 중기의 개인적·내면적 주제를 대표한다.','9강 13쪽'],
+['이 곡의 극적 전개에서 중심이 되는 것은?','사랑·질투·복수 등 개인의 감정','국가의 독립을 위한 집단적 호소','4중창은 각 인물이 서로 다른 감정에 놓인 장면이다.','9강 13쪽']],
+12:[
+[QPERIOD,'Rossini 말기(프랑스 파리 오페라 시대)','Rossini 중기(1816–1823)','Le Comte Ory는 1828년 파리 시기의 작품이다.','8강 9·12쪽'],
+[QSTYLE,'Bel Canto','Verismo','Rossini의 화려한 성악 기교와 희극성이 함께 나타난다.','8강 6–7쪽'],
+[QFEAT,'흥겨운 리듬과 화려한 기교적 표현','격양된 감정으로 미화되지 않은 현실 표현','Rossini는 흥겨움(Delight)과 뛰어난 테크닉을 중시하였다.','8강 6–7쪽'],
+[QGENRE,'프랑스어 2막 희극 오페라','프랑스 5막 Grand Opéra','Le Comte Ory는 1828년 파리에서 초연된 2막 프랑스어 희극 오페라이다. 강의 표의 세부 장르 칸은 비어 있다.','8강 12쪽 / Opéra-Comique 작품 안내']],
+13:[
+[QGENRE,'Grand Opéra','Opera Buffa','Guillaume Tell은 Rossini 최후의 오페라이자 Grand Opéra이다.','8강 9·12쪽'],
+[QPERIOD,'Rossini 말기(1825–1829)','Rossini 중기(1816–1823)','1829년 파리 시기의 마지막 오페라이다.','8강 9쪽'],
+[QLECTURE,'Romantic Overture의 모델','Musikdrama의 무한선율','Guillaume Tell 서곡은 강의에서 Romantic Overture의 모델로 제시된다.','8강 9쪽'],
+[QCONTEXT,'프랑스 Grand Opéra의 발전','이탈리아 Verismo의 사실주의 운동','Rossini가 파리에서 Grand Opéra 전통에 기여하였다.','12강 4–6쪽']],
+14:[
+[QGENRE,'Melodramma giocoso','Melodramma serio','La Cenerentola는 강의 표에서 멜로드라마 조코소로 분류된다.','8강 11쪽'],
+[QPERIOD,'Rossini 중기(1816–1823)','Rossini 말기(1825–1829)','La Cenerentola는 1817년 중기 작품이다.','8강 8쪽'],
+[QTERM,'Bravura 스타일','무한선율','Cadenza와 빠른 passage 선율의 기교적 표현이 Rossini 성악 양식의 특징이다.','8강 4·6쪽'],
+[QFEAT,'명확한 리듬과 빠른 passage 선율','긴 호흡과 깊은 우수 중심의 Bellini적 선율','Rossini의 흥겨움과 기교적 리듬을 구분해 듣는다.','8강 6–7쪽 / 9강 4쪽'],
+[QSTYLE,'Bel Canto','Verismo','화려한 장식음과 기교적 가창이 중심이다.','7강 12–13쪽']],
+15:[
+[QGENRE,'Melodramma serio','Opera Semiseria','I puritani는 강의 표에서 melodramma serio로 분류된다.','9강 5쪽'],
+[QSTYLE,'Bel Canto','Verismo','Bellini의 1835년 작품이다.','9강 2–5쪽'],
+[QFEAT,'깊은 우수와 우아한 흐름의 선율','명확한 리듬과 흥겨움 중심의 Rossini적 표현','Bellini의 아리아는 깊은 우수와 긴 호흡을 강조한다.','9강 3–4쪽'],
+['이 오페라의 초연 환경으로 알맞은 것은?','1830년대 파리 Théâtre-Italien','1820년대 독일 Romantische Oper 극장','I puritani는 1835년 파리 Théâtre-Italien에서 초연되었다.','9강 5쪽']],
+16:[
+[QGENRE,'Melodramma serio','Melodramma giocoso','I puritani는 3막 melodramma serio이다.','9강 5쪽'],
+[QSTYLE,'Bel Canto 후기','Musikdrama','1835년의 이탈리아 성악 전통을 보여준다.','8강 13쪽 / 9강 5쪽'],
+[QFEAT,'높은 음역의 성악 표현과 서정적 선율','Arioso와 무한선율로 아리아 경계를 해체','후기 Bel Canto의 성악적 표현 확대와 Bellini의 서정성을 연결할 수 있다.','8강 13쪽 / 9강 4쪽'],
+['이 작품의 음악사적 위치로 알맞은 것은?','1830년대 이탈리아 작곡가들의 파리 진출','1870년대 바이로이트 반지 시리즈','I puritani는 파리에서 초연된 Bellini의 마지막 오페라이다.','9강 5쪽']],
+17:[
+[QGENRE,'Opera Semiseria','Melodramma serio','La sonnambula는 Bellini의 비극적 결말 작품들과 달리 opera semiseria이다.','9강 3·5쪽'],
+[QSTYLE,'Bel Canto','Verismo','1831년 Bellini의 Bel Canto 작품이다.','9강 2–5쪽'],
+[QFEAT,'깊은 우수와 긴 호흡의 phrasing','격양된 감정을 현실적으로 분출하는 Verismo','Bellini의 아리아는 우아한 선율과 긴 호흡이 특징이다.','9강 4쪽'],
+['이 작품이 다른 Bellini 작품과 구별되는 특징은?','Semiseria와 행복한 결말','심각한 비극적 결말','La sonnambula는 Bellini의 비극적 결말의 예외로 제시된다.','9강 3쪽']],
+18:[
+[QGENRE,'Tragedia lirica','Opera Semiseria','Norma는 강의 작품 표에 tragedia lirica로 분류된다.','9강 5쪽'],
+[QSTYLE,'Bel Canto','Musikdrama','Bellini의 대표적인 Bel Canto 오페라이다.','7강 12–13쪽 / 9강 4쪽'],
+[QFEAT,'우아한 흐름의 선율과 긴 호흡의 phrasing','명확한 리듬과 빠른 passage 중심','Bellini의 아리아는 긴 호흡과 고고한 기품을 추구한다.','9강 4쪽'],
+['이 작곡가의 선율 미학으로 알맞은 것은?','단순한 선율 중심, 힘과 여백의 균형','극단적 반음계 화성에 의한 조성 해체','Bellini는 선율 중심의 음악과 여백의 균형미를 발전시켰다.','9강 3쪽']],
+19:[
+[QSTYLE,'Verismo','Bel Canto','Cavalleria rusticana는 1890년 대표적인 Verismo Opera이다.','10강 2–3쪽'],
+[QCONTEXT,'19세기 말 사실주의·과학주의와 현실적 주제','19세기 전반 성악 기교 중심의 Bel Canto','Verismo는 객관적으로 증명 가능한 현실에 가치를 둔다.','10강 2쪽'],
+['이 간주곡이 속한 작품의 주제로 알맞은 것은?','시칠리아 서민의 삼각관계와 질투','북유럽 신화와 신들의 운명','Cavalleria rusticana는 질투에 따른 비극을 사실적으로 다룬다.','10강 3쪽'],
+['이 작품과 관련된 역사적 사건은?','Sonzogno 출판사 단막 오페라 공모전 성공','Risorgimento를 위한 정치적 합창의 성공','Mascagni의 작품은 Sonzogno(쏜쪼뇨)의 단막 오페라 공모전에서 1위를 하였다.','10강 3쪽']],
+20:[
+[QSTYLE,'Verismo','Bel Canto','Pagliacci는 1892년 Leoncavallo의 Verismo 작품이다.','10강 2·4쪽'],
+[QFEAT,'현실을 미화하지 않고 격양된 감정으로 분출','가창의 아름다움과 기교 자체를 중심으로 표현','Canio의 아리아는 인간의 절박한 감정을 직접 표현한다.','10강 2·4쪽'],
+[QCONTEXT,'사실주의와 과학주의의 영향','신화와 초자연적 힘의 표현','Verismo는 현실에 바탕을 둔 주제를 다룬다.','10강 2쪽'],
+['이 작품의 창작에 직접 계기가 된 오페라는?','Cavalleria rusticana','Guillaume Tell','Leoncavallo는 Mascagni의 성공을 목격한 후 Pagliacci를 작곡하였다.','10강 4쪽'],
+['이 작품의 극적 주제는?','서민의 처참하고 잔혹한 치정극','기사의 초자연적 모험과 권선징악','Pagliacci의 치정극은 Verismo의 사실적 주제와 관련된다.','10강 4쪽']],
+21:[
+['강의 청취목록에 기재된 이 작곡가의 이탈리아 시기와 관련된 음악 전통은?','Rossinian Model','Wagner 후기 Musikdrama','Meyerbeer의 이탈리아 시기는 Rossini의 전통을 계승하였다. 청취목록 21번 음원과 작품 표기는 교수 확인이 필요하다.','11강 7–9쪽'],
+['강의 청취목록상 이 작곡가가 이후 파리에서 발전시킨 양식은?','Grand Opéra','Verismo','Meyerbeer는 프랑스 Grand Opéra 발전을 주도하였다. 21번 녹음의 동일성은 미확인이다.','12강 6쪽'],
+['청취목록상 이 작곡가의 음악에 결합된 전통은?','이탈리아 스타일과 독일식 오케스트라 스타일','독일 Musikdrama와 이탈리아 Verismo','Meyerbeer의 작곡 전통에 대한 강의 내용이다. 21번은 교수 확인 전까지 목록 기준으로 연습한다.','11강 7–8쪽']],
+22:[
+[QGENRE,'Grand Opéra','Opéra Lyrique','Les Huguenots는 5막 Grand Opéra이다.','11강 9쪽 / 12강 6쪽'],
+[QCONTEXT,'정치적·종교적 압제와 역사적 사건','19세기 말 서민의 현실적 치정극','Les Huguenots는 역사적 종교 갈등을 다룬 Grand Opéra이다.','12강 4·6쪽'],
+[QFEAT,'이탈리아 스타일과 독일식 오케스트라 스타일','독일 민요풍 선율 중심의 Romantische Oper','Meyerbeer는 이탈리아 성악 전통과 독일식 관현악을 결합하였다.','11강 7쪽'],
+['이 작품이 속한 오페라 전통의 주요 특징은?','화려한 스펙터클·대규모 합창과 발레','소규모 편성·대화체 중심의 Opéra Comique','Grand Opéra의 대규모 무대는 강의의 핵심 비교점이다.','12강 4–7쪽'],
+['이 작곡가는 어느 나라의 오페라 발전을 주도하였는가?','프랑스 Grand Opéra','이탈리아 Verismo','Meyerbeer는 독일 출신이지만 프랑스 Grand Opéra의 발전을 주도하였다.','12강 6쪽']],
+23:[
+[QTERM,'Tristan chord','Rossinian crescendo','Tristan und Isolde는 Tristan chord를 통한 조성 해체 시도의 대표 예이다.','11강 17·23쪽'],
+[QGENRE,'Musikdrama','Romantische Oper','강의에서 Wagner 후기 악극으로 분류된다.','11강 17·23쪽'],
+[QFEAT,'반음계적 화성과 조성 해체 시도','유연한 레가토 선율과 Cadenza 중심','반음계적 화성과 해결 지연이 이 전주곡의 핵심이다.','11강 17쪽'],
+[QPERIOD,'Wagner 후기 오페라 작품','Wagner 중기 오페라 작품','강의의 작품 분류에서 Tristan und Isolde는 후기이다.','11강 23쪽'],
+['이 작품의 음악적 이념과 연결되는 개념은?','Gesamtkunstwerk','Risorgimento','음악과 극의 통합을 추구하는 Wagner의 후기 작품이다.','11강 16–17·23쪽']],
+24:[
+[QGENRE,'Romantische Oper','Musikdrama','Tannhäuser는 강의에서 Wagner 중기 독일 낭만 오페라로 분류된다.','11강 21쪽'],
+[QPERIOD,'Wagner 중기 오페라 작품','Wagner 초기 오페라 작품','1845년 Tannhäuser는 Wagner 중기 작품이다.','11강 20–21쪽'],
+['강의에서 이 오페라의 중요한 음악사적 특징으로 제시한 것은?','Leitmotiv가 본격적으로 사용된 오페라','Tristan chord로 고전주의 조성을 해체한 후기 악극','Tannhäuser는 주도동기의 본격적 사용과 관련된다.','11강 21쪽'],
+[QCONTEXT,'종교적 구원과 낭만적·초자연적 소재','현실에 바탕을 둔 서민의 치정극','Tannhäuser는 종교적 구원과 욕망의 대립을 표현한다.','11강 5·21쪽']],
+25:[
+[QGENRE,'Grand Opéra','Musikdrama','Rienzi는 강의에서 Grand Opera 양식의 초기 Wagner 작품으로 제시된다.','11강 20쪽'],
+[QPERIOD,'Wagner 초기 오페라 작품','Wagner 후기 오페라 작품','Rienzi는 Wagner 초기 작품이다.','11강 20쪽'],
+['이 작품의 오페라 양식에 영향을 준 작곡가는?','G. Meyerbeer','P. Mascagni','Wagner 초기에는 Meyerbeer의 Grand Opera의 영향이 나타난다.','11강 11·20쪽'],
+[QFEAT,'웅장한 Grand Opéra의 행진과 극적 표현','후기 Musikdrama의 신화적 Leitmotiv 중심 구성','Rienzi 서곡의 기도와 행진 주제는 초기 대형 오페라의 극적 성격을 보여준다.','11강 20쪽 / 12강 4–5쪽']],
+26:[
+[QGENRE,'Musikdrama','Grand Opéra','Die Walküre는 반지 시리즈의 두 번째 악극이다.','11강 17·22쪽'],
+[QTERM,'Gesamtkunstwerk','Risorgimento','반지 시리즈는 Gesamtkunstwerk를 구체화한 후기 작품이다.','11강 16·22쪽'],
+[QFEAT,'Leitmotiv와 관현악에 의한 극적 표현','Bel Canto의 독립적 아리아와 Cadenza 중심','여전사의 주도동기와 관현악이 장면을 이끈다.','11강 18–19·22쪽'],
+['이 작품의 신화적 배경과 관련된 작품군은?','Der Ring des Nibelungen','Wagner 초기 Grand Opera','Die Walküre는 신화에 바탕을 둔 4부작 반지 시리즈에 속한다.','11강 22쪽'],
+['반지 시리즈에서 이 작품의 순서는?','Das Rheingold 다음(두 번째 악극)','Siegfried 다음(네 번째 악극)','Die Walküre 다음 작품은 Siegfried이다.','11강 22쪽']],
+27:[
+[QGENRE,'Romantische Oper','Musikdrama','Lohengrin은 강의에서 독일 낭만 오페라의 마지막 작품으로 제시된다.','11강 21쪽'],
+[QPERIOD,'Wagner 중기 오페라 작품','Wagner 후기 오페라 작품','Lohengrin은 강의의 중기 작품 분류에 속한다.','11강 21쪽'],
+['이 작품에서 이어지는 음악사적 전통은?','Weber의 독일 낭만주의 오페라','Verdi의 이탈리아 통일운동 오페라','Wagner는 Weber의 낭만주의 오페라를 계승하였다.','11강 6·11·21쪽'],
+[QFEAT,'명확한 조성과 서정적 선율의 합창','Tristan chord를 통한 극단적 조성 해체','결혼 합창은 후기 Tristan und Isolde와 다른 규칙적·서정적 성격을 가진다.','11강 17·21–23쪽']],
+28:[
+[QGENRE,'Musikdrama','Grand Opéra','Götterdämmerung은 반지 시리즈의 마지막 악극이다.','11강 22쪽'],
+[QTERM,'Gesamtkunstwerk','Risorgimento','반지 시리즈는 Gesamtkunstwerk 이념의 구체적 실현이다.','11강 16·22쪽'],
+[QFEAT,'Leitmotiv의 회상과 관현악의 극적 역할','독립적인 Cadenza 중심의 Number Opera','장송행진곡은 Siegfried와 관련된 여러 동기를 회상한다.','11강 18–19·22쪽'],
+['이 음악이 포함된 반지 시리즈의 위치는?','네 번째 악극(마지막)','두 번째 악극','Götterdämmerung은 전체 반지 시리즈의 마지막 작품이다.','11강 22쪽'],
+['이 장면의 극적 대상으로 알맞은 것은?','영웅의 죽음과 비극적 운명','여신들의 기마 행렬과 영웅의 영혼 운반','Siegfried의 죽음 이후 울리는 장송 음악이다.','11강 22쪽']],
+29:[
+[QGENRE,'Musikdrama','Romantische Oper','Das Rheingold는 Wagner 후기 반지 시리즈의 첫 작품이다.','11강 22쪽'],
+[QTERM,'Gesamtkunstwerk','Risorgimento','반지 시리즈는 Wagner의 종합예술작품 이념을 구현한다.','11강 16·22쪽'],
+[QFEAT,'인물·상황과 연결된 Leitmotiv와 관현악적 색채','독립적 아리아의 장식음 중심','라인강의 소리와 인물·상황을 연결하는 관현악이 중요하다.','11강 18–19쪽'],
+['이 작품의 소재와 관련된 전통은?','신화·전설과 초월적인 힘','서민의 현실적 사랑과 치정','반지 시리즈는 신화적 소재와 권력·사랑의 갈등을 다룬다.','11강 5·22쪽'],
+['반지 시리즈에서 이 작품의 순서는?','첫 번째 작품(전야에 해당)','마지막 작품','Das Rheingold는 나머지 세 악극에 앞서는 전야이다.','11강 22쪽']],
+30:[
+[QGENRE,'Opera Buffa','Opera Seria','Il barbiere di Siviglia는 강의 표에서 Buffa로 분류된다.','8강 10쪽'],
+[QPERIOD,'Rossini 중기(1816–1823)','Rossini 말기(1825–1829)','Il barbiere di Siviglia는 1816년 작품이다.','8강 8쪽'],
+[QTERM,'Bravura 스타일','무한선율','화려한 기교와 성악적 표현은 Bel Canto의 Bravura 스타일과 관련된다.','8강 4·6쪽'],
+[QFEAT,'흥겨움(Delight), 명확한 리듬과 빠른 passage','깊은 우수와 긴 호흡의 phrasing 중심','Rossini의 음악 미학은 흥겨움과 명확한 리듬을 강조한다.','8강 6–7쪽 / 9강 4쪽'],
+[QSTYLE,'Bel Canto','Verismo','Rossini가 확립한 Bel Canto 오페라 양식의 예이다.','8강 6쪽']]
+};
+// Avoid repeating an identical question when the same track is encountered twice
+// in one browser session. Every academic question carries a source locator.
+const lastAcademicQ={};
+function genQ(t){
+ const pool=academicBank[t.id].map((v,i)=>({v,i,weight:4}));
+ // A small minority of realistic identification items; never voice sex, register,
+ // obvious instrumental-vocal classification, or the common Romanticism date range.
+ if(t.id!==21){
+  const candidates=tracks.filter(x=>x.composer!==t.composer && (x.style===t.style || x.genre===t.genre || (x.composer==='G. Verdi'&&t.composer==='G. Verdi')));
+  const fallback=tracks.filter(x=>x.composer!==t.composer && ((t.composer==='R. Wagner'||t.composer==='G. Meyerbeer'||t.composer==='C. M. Weber'||t.composer==='O. Nicolai'||t.composer==='F. Flotow') ? ['R. Wagner','G. Meyerbeer','C. M. Weber','O. Nicolai','F. Flotow'].includes(x.composer):['G. Donizetti','G. Rossini','V. Bellini','G. Verdi','P. Mascagni','R. Leoncavallo'].includes(x.composer)));
+  const other=pick([...new Set((candidates.length?candidates:fallback).map(x=>x.composer))]);
+  if(other)pool.push({v:['이 음악의 작곡가는 누구인가?',t.composer,other,t.work+'의 작곡가는 '+t.composer+'이다.','교수 청취 목록'],i:'composer',weight:1});
+  const same=tracks.filter(x=>x.composer===t.composer&&x.work!==t.work);
+  const nearby=tracks.filter(x=>x.work!==t.work&&(x.style===t.style||x.genre===t.genre));
+  const workOther=pick([...new Set((same.length?same:nearby).map(x=>x.work))]);
+  if(workOther)pool.push({v:['이 음악은 어느 오페라에 나오는가?',t.work,workOther,t.title+'는 '+t.work+'의 음악이다.','교수 청취 목록'],i:'work',weight:1});
+ }
+ const options=pool.filter(x=>norm(x.v[1])!==norm(x.v[2])&&x.i!==lastAcademicQ[t.id]);
+ const total=options.reduce((n,x)=>n+x.weight,0);
+ let r=Math.random()*total;
+ const chosen=options.find(x=>(r-=x.weight)<0)||options[0]||pool[0];
+ lastAcademicQ[t.id]=chosen.i;
+ const [prompt,correct,wrong,explanation,source]=chosen.v;
+ return {kind:'track',id:t.id,start:pick(nodesFor('track',t)),prompt,correct,options:shuffle([correct,wrong]),explanation,source}
+}
 function makeMotifQ(t){return {kind:'motif',id:t.id,start:0,prompt:'이 유도동기의 제목을 쓰시오.',correct:t.title}}
 function beginQuiz(items,mode){if(!items.length){flash('没有可练习的题目');return}state.quiz={items,mode,answers:{},submitted:false,started:Date.now()};state.quizPos=0;state.view='quiz';quizRender()}
 function quizStart(kind,n){const arr=kind==='motif'?motifs:tracks;beginQuiz(shuffle(arr).slice(0,n).map(kind==='motif'?makeMotifQ:genQ),'practice')}
-function mock(){show('<h1>模拟考试</h1><p class="subline">Listening · 30题</p><div class="card" style="background:#fefde1"><h2>完整听辨模拟</h2><p class="muted">随机曲目、随机考点、随机片段。交卷后统一评分。</p><div class="toolbar"><select id="ratio" aria-label="题量配比"><option value="6">24首歌剧 + 6个动机</option><option value="5">25首歌剧 + 5个动机</option></select><button class="primary" data-action="mock-start">开始 30 题</button></div></div><div class="card"><h2>论述题 · 限时回忆</h2><p class="muted">抽一道题，20分钟内逐段默写或手写。每段都能独立核对。</p><button class="primary" data-action="essay-mock" style="margin-top:12px">随机一道论述题</button></div><p class="note">YouTube 原生播放器有时会显示视频标题，请尽量聆听而不看播放器。若需完全盲听，可在曲目详情导入自己的本地音频。</p>')}
+function mock(){show('<h1>模拟考试</h1><p class="subline">Listening · 30题</p><div class="card" style="background:#fefde1"><h2>完整听辨模拟</h2><p class="muted">以讲义术语、历史背景、作曲分期、歌剧体裁和音乐技法为主。随机曲目与片段，交卷后核对考点。</p><div class="toolbar"><select id="ratio" aria-label="题量配比"><option value="6">24首歌剧 + 6个动机</option><option value="5">25首歌剧 + 5个动机</option></select><button class="primary" data-action="mock-start">开始 30 题</button></div></div><div class="card"><h2>论述题 · 限时回忆</h2><p class="muted">抽一道题，20分钟内逐段默写或手写。每段都能独立核对。</p><button class="primary" data-action="essay-mock" style="margin-top:12px">随机一道论述题</button></div><p class="note">YouTube 原生播放器有时会显示视频标题，请尽量聆听而不看播放器。若需完全盲听，可在曲目详情导入自己的本地音频。</p>')}
 function quizRender(){const session=state.quiz;if(!session||session.submitted){go('mock');return}const q=session.items[state.quizPos],answer=session.answers[state.quizPos],t=vt(q.kind,q.id),completed=Object.values(session.answers).filter(x=>x!==undefined&&String(x).trim()).length;
 show('<section class="quiz"><div class="between"><button class="back" data-action="exit-quiz">‹ 退出练习</button><span class="pill">'+(session.mode==='mock'?'模拟考试':'随机自测')+'</span></div><div class="between"><h1>第 '+(state.quizPos+1)+' / '+session.items.length+' 题</h1><span class="caption">已答 '+completed+'</span></div><div class="progressbar"><span style="width:'+Math.round(completed/session.items.length*100)+'%"></span></div><div class="card"><div class="questiontext">'+esc(q.prompt)+'</div><div id="playerwrap" class="playerwrap">'+placeholder()+'</div><div class="toolbar"><button data-action="play">重播片段</button>'+(q.kind==='track'?'<button data-action="another-clip">另一片段</button>':'')+'<button data-action="external-audio">外部打开</button></div>'+(q.kind==='motif'?'<label>输入英文原视频小标题</label><input class="input" id="motif-answer" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Leitmotiv title" value="'+esc(answer||'')+'">':'<div class="options">'+q.options.map((x,i)=>'<button data-action="answer" data-option="'+i+'" class="'+(answer===x?'selected':'')+'"><span class="option-letter">'+(i===0?'A':'B')+'</span>'+esc(x)+'</button>').join('')+'</div>')+'</div><div class="between"><button data-action="prev-q" '+(state.quizPos===0?'disabled':'')+'>上一题</button>'+(state.quizPos===session.items.length-1?'<button class="primary" data-action="submit-quiz">交卷</button>':'<button class="primary" data-action="next-q">下一题</button>')+'</div><div class="card"><div class="dots">'+session.items.map((_,i)=>'<button class="'+(session.answers[i]?'done ':'')+(i===state.quizPos?'current':'')+'" data-action="jump" data-index="'+i+'">'+(i+1)+'</button>').join('')+'</div></div><button data-action="submit-quiz">提前交卷</button></section>')}
 function refreshQuizProgress(){if(state.view!=='quiz')return;const n=Object.values(state.quiz.answers).filter(x=>String(x??'').trim()).length;const el=document.querySelector('.quiz .between:nth-of-type(2) .caption');if(el)el.textContent='已答 '+n;const bar=document.querySelector('.quiz .progressbar span');if(bar)bar.style.width=Math.round(n/state.quiz.items.length*100)+'%';document.querySelectorAll('.dots button').forEach((x,i)=>x.classList.toggle('done',!!String(state.quiz.answers[i]??'').trim()))}
 function assess(q,ans){return norm(ans)===norm(q.correct)&&!!norm(ans)}
 function record(q,correct){const k=key(q.kind,q.id);db.marks[k]=(db.marks[k]||0)+1;let old=db.wrong[k];if(!correct){db.wrong[k]={kind:q.kind,id:q.id,miss:(old?.miss||0)+1,streak:0,due:Date.now()+10*60000}}else if(old){old.streak=(old.streak||0)+1;old.due=Date.now()+[0,3600000,14400000,86400000][Math.min(3,old.streak)];if(old.streak>=3)delete db.wrong[k]}}
 function submitQuiz(){const session=state.quiz;if(!session||session.submitted)return;const unanswered=session.items.filter((_,i)=>!String(session.answers[i]||'').trim()).length;if(unanswered&&!confirm('还有 '+unanswered+' 道未作答，确定交卷？'))return;session.submitted=true;session.items.forEach((q,i)=>record(q,assess(q,session.answers[i])));save();results()}
-function results(){const session=state.quiz;let score=session.items.filter((q,i)=>assess(q,session.answers[i])||session.overrides?.[i]).length;show('<h1>考试结果</h1><div class="card"><div class="score">'+score+' / '+session.items.length+'</div><p class="muted">正确率 '+Math.round(100*score/session.items.length)+'% · 用时 '+timeText(Math.round((Date.now()-session.started)/1000))+'</p><div class="toolbar"><button class="primary" data-action="retry-missed">只练错题</button><button data-nav="mock">再来一次</button><button data-nav="wrong">错题本</button></div></div>'+session.items.map((q,i)=>{let t=vt(q.kind,q.id),a=session.answers[i],ok=assess(q,a)||session.overrides?.[i];return '<div class="card"><div class="between"><span class="caption">第 '+(i+1)+' 题</span><span class="'+(ok?'yes':'no')+'">'+(ok?'正确':'错误')+'</span></div><h3>'+esc(t.title)+(q.kind==='track'?' · '+esc(t.work):'')+'</h3><p>'+esc(q.prompt)+'</p><p class="muted">你的答案：'+esc(a||'未答')+'</p><p class="yes">正确答案：'+esc(q.correct)+'</p><div class="toolbar"><button data-action="review" data-kind="'+q.kind+'" data-id="'+q.id+'">复习音源</button>'+(q.kind==='motif'&&!ok?'<button data-action="self-correct" data-index="'+i+'">同义答案自评正确</button>':'')+'</div></div>'}).join(''))}
+function results(){const session=state.quiz;let score=session.items.filter((q,i)=>assess(q,session.answers[i])||session.overrides?.[i]).length;show('<h1>考试结果</h1><div class="card"><div class="score">'+score+' / '+session.items.length+'</div><p class="muted">正确率 '+Math.round(100*score/session.items.length)+'% · 用时 '+timeText(Math.round((Date.now()-session.started)/1000))+'</p><div class="toolbar"><button class="primary" data-action="retry-missed">只练错题</button><button data-nav="mock">再来一次</button><button data-nav="wrong">错题本</button></div></div>'+session.items.map((q,i)=>{let t=vt(q.kind,q.id),a=session.answers[i],ok=assess(q,a)||session.overrides?.[i];return '<div class="card"><div class="between"><span class="caption">第 '+(i+1)+' 题</span><span class="'+(ok?'yes':'no')+'">'+(ok?'正确':'错误')+'</span></div><h3>'+esc(t.title)+(q.kind==='track'?' · '+esc(t.work):'')+'</h3><p>'+esc(q.prompt)+'</p><p class="muted">你的答案：'+esc(a||'未答')+'</p><p class="yes">正确答案：'+esc(q.correct)+'</p>'+(q.explanation?'<div class="quiz-explanation"><p>'+esc(q.explanation)+'</p><p class="caption">'+esc(q.source||'')+'</p></div>':'')+'<div class="toolbar"><button data-action="review" data-kind="'+q.kind+'" data-id="'+q.id+'">复习音源</button>'+(q.kind==='motif'&&!ok?'<button data-action="self-correct" data-index="'+i+'">同义答案自评正确</button>':'')+'</div></div>'}).join(''))}
 function wrong(){state.view='wrong';const entries=Object.values(db.wrong).sort((a,b)=>a.due-b.due),due=entries.filter(w=>w.due<=Date.now());show('<h1>错题本</h1><p class="subline">按遗忘间隔安排复习：10分钟 → 1小时 → 4小时 → 次日。</p><div class="toolbar"><button class="primary" data-action="wrong-quiz">复习到期 '+due.length+' 项</button><button data-action="wrong-all">练习全部 '+entries.length+' 项</button></div>'+(entries.length?entries.map(w=>{let t=vt(w.kind,w.id);return '<button class="listrow" data-action="review" data-kind="'+w.kind+'" data-id="'+w.id+'"><span class="index">'+w.id+'</span><span class="info"><span class="title">'+esc(t.title)+'</span><span class="subtitle">'+(w.kind==='motif'?'Leitmotiv':esc(t.composer+' · '+t.work))+' · 错 '+w.miss+' 次</span></span><span class="caption">'+(w.due<=Date.now()?'已到期':'待复习')+'</span></button>'}).join(''):'<p class="empty">暂时没有错题。</p>'))}
 function saveSource(){const [kind,t]=nowItem(),v=document.querySelector('#source-edit').value.trim();let id=v;if(!/^[\w-]{11}$/.test(v)){try{let u=new URL(v);id=u.hostname.includes('youtu.be')?u.pathname.slice(1):u.searchParams.get('v')||u.pathname.split('/').at(-1)}catch{}}if(!/^[\w-]{11}$/.test(id||'')){flash('请输入有效的 YouTube 视频地址或 ID');return}let n=kind==='motif'?[0]:document.querySelector('#nodes-edit').value.split(/[,，\s]+/).filter(Boolean).map(Number);if(n.some(x=>!Number.isFinite(x)||x<0)||!n.length){flash('节点请输入非负秒数');return}db.overrides[key(kind,t.id)]={video:id,nodes:[...new Set(n.map(Math.floor))]};save();flash('已保存');renderReview(kind,t.id)}
 document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.nav){if(state.view==='essay')stashEssaySession();if(state.view==='essay-edit'&&editChanged()&&!confirm('有未保存的修改，确定离开？'))return;if(state.view==='essay-edit')essayEdit=null;go(b.dataset.nav);return}let a=b.dataset.action, i=Number(b.dataset.part),id=Number(b.dataset.id);switch(a){
