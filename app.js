@@ -3,6 +3,9 @@ const {essays,tracks,motifs}=window.OPERA_DATA;
 const app=document.querySelector('#app'), toast=document.querySelector('#toast');
 const KEY='fen-opera-v1';
 // Fixed listening shortcuts, above the existing bottom navigation.
+// Match listening details to the course's genre labels without altering user data.
+const reviewGenres={5:'독일 희극 오페라',6:'독일 낭만적 희극 오페라',14:'Melodramma giocoso',15:'Melodramma serio',16:'Melodramma serio',17:'Opera Semiseria',18:'Tragedia lirica',19:'Verismo Opera',20:'Verismo Opera',21:'청취 제외(교수 확인)',22:'Grand Opéra',25:'Grand Opéra'};
+for(const t of tracks)if(reviewGenres[t.id])t.genre=reviewGenres[t.id];
 const reviewPagerStyle=document.createElement('style');
 reviewPagerStyle.textContent=`
 .review-pager{position:fixed;z-index:29;bottom:calc(69px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);width:100%;max-width:960px;background:#fcfdf4f5;backdrop-filter:blur(16px);border-top:1px solid var(--border);display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px;padding:9px 16px}
@@ -50,8 +53,9 @@ body:has(.essay-progress) #toast{bottom:calc(177px + env(safe-area-inset-bottom,
 `;
 document.head.appendChild(reviewPagerStyle);
 const read=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch{return {}}};
-let db={marks:{},essay:{},wrong:{},overrides:{},localAudio:{},essayOverrides:{},cardProgress:{},...read()};
+let db={marks:{},essay:{},wrong:{},overrides:{},localAudio:{},essayOverrides:{},cardProgress:{},quizPapers:[],...read()};
 for(const k of ['marks','essay','wrong','overrides','localAudio','essayOverrides','cardProgress','essayOverrideBackupV12'])if(!db[k]||typeof db[k]!=='object'||Array.isArray(db[k]))db[k]={};
+if(!Array.isArray(db.quizPapers))db.quizPapers=[];
 const revision=window.OPERA_DATA.essayRevision||'v13';
 if(db.essayRevision!==revision){
   // New confirmed answers must not be hidden by old per-device text overrides.
@@ -74,13 +78,13 @@ const key=(kind,id)=>kind+'-'+id;
 const timeText=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 const playlist='https://www.youtube.com/playlist?list=PL78TsyiiZjhGNl-civwjVsk_7tn6XG3wh';
 const date=new Date('2026-12-21T15:00:00+09:00');
-let state={view:'home',essayId:1,level:1,cn:true,partCN:{},blanks:[],recalled:{},essayRevealed:{},cardPos:0,skeletonHidden:{},essaySessions:{},timerEnd:null,timerRemain:1200,reviewKind:'track',reviewId:null,quiz:null,quizPos:0};
+let state={view:'home',essayId:1,level:1,cn:true,partCN:{},blanks:[],recalled:{},essayRevealed:{},cardPos:0,skeletonHidden:{},essaySessions:{},timerEnd:null,timerRemain:1200,reviewKind:'track',reviewId:null,reviewReturn:null,quiz:null,quizPos:0};
 let activePlayer=null, activeObjectURL=null, timerHandle=null, toastHandle=null;
 function flash(t){toast.textContent=t;toast.style.display='block';clearTimeout(toastHandle);toastHandle=setTimeout(()=>toast.style.display='none',2600)}
 function destroyPlayer(){try{activePlayer?.destroy?.()}catch{}activePlayer=null;if(activeObjectURL){URL.revokeObjectURL(activeObjectURL);activeObjectURL=null}}
-function show(html){destroyPlayer();app.innerHTML=html;app.classList.toggle('review-page',state.view==='review');app.classList.toggle('essay-card-view',state.view==='essay'&&state.level>1);document.querySelectorAll('.bottomnav button').forEach(b=>b.classList.toggle('active',b.dataset.nav===(['essay','essay-edit','study'].includes(state.view)?'study':['motifs','listen','review','quiz'].includes(state.view)?'listen':state.view)));scrollTo({top:0,behavior:'instant'});updateTimer()}
+function show(html){destroyPlayer();app.innerHTML=html;app.classList.toggle('review-page',state.view==='review');app.classList.toggle('essay-card-view',state.view==='essay'&&state.level>1);document.querySelectorAll('.bottomnav button').forEach(b=>b.classList.toggle('active',b.dataset.nav===(['essay','essay-edit','study'].includes(state.view)?'study':['motifs','listen','review'].includes(state.view)?'listen':['quiz','results','papers','wrong'].includes(state.view)?'mock':state.view)));scrollTo({top:0,behavior:'instant'});updateTimer()}
 function backBtn(dest,label='返回'){return '<button class="back" data-nav="'+dest+'">‹ '+label+'</button>'}
-function go(view){state.view=view;switch(view){case'home':home();break;case'study':study();break;case'listen':listening('track');break;case'motifs':listening('motif');break;case'mock':mock();break;case'wrong':wrong();break;case'backup':backupPage();break;default:home()}}
+function go(view){state.reviewReturn=null;state.view=view;switch(view){case'home':home();break;case'study':study();break;case'listen':listening('track');break;case'motifs':listening('motif');break;case'mock':mock();break;case'papers':paperHistory();break;case'wrong':wrong();break;case'backup':backupPage();break;default:home()}}
 function home(){const studied=Object.keys(db.marks).filter(k=>db.marks[k]>0).length, completed=essays.filter(e=>cardStats(e,5).percent===100).length,percent=Math.round((studied+completed)/58*100);const days=Math.max(0,Math.ceil((date-Date.now())/864e5));const due=Object.values(db.wrong).filter(x=>x.due<=Date.now()).length;
 show('<section class="hero"><div class="copy"><div class="tagline">期末考试 · 12月21日 15:00</div><h1>期末复习</h1><div class="days"><b>'+days+'</b><span>天后考试</span></div><p class="muted">歌剧文献 · 复习室</p></div><img class="illustration" src="illustration.webp" alt=""></section><div class="section-title"><h2>复习</h2></div><div class="grid"><button class="tile pink" data-nav="listen"><span class="symbol">♫</span><strong>歌剧听辨</strong><small>30 首 · A/B 选择</small></button><button class="tile blue" data-nav="study"><span class="symbol">✎</span><strong>论述题背诵</strong><small>6 题 · 五级训练</small></button><button class="tile mint" data-nav="motifs"><span class="symbol">♪</span><strong>主导动机</strong><small>22 个 · 标题默写</small></button><button class="tile yellow" data-nav="mock"><span class="symbol">◷</span><strong>模拟考试</strong><small>30 道听辨 · 限时论述</small></button></div><div class="section-title"><h2>复习进度</h2><small>'+percent+'%</small></div><div class="card"><div class="between"><span>听辨已练 '+studied+'/52</span><span>论述已完成 '+completed+'/6</span></div><div class="progressbar"><span style="width:'+percent+'%"></span></div><div class="between" style="margin-top:12px"><p class="muted">到期错题 '+due+' 项</p><button data-nav="wrong">去复习</button></div></div><div class="card"><div class="between"><div><h2>数据备份与迁移</h2><p class="caption">电脑和手机之间导出、导入</p></div><button data-nav="backup">管理数据 ›</button></div></div>')}
 const LEVELS=['原文','关键词骨架','35% 挖空','65% 挖空','独立默写'];
@@ -262,7 +266,7 @@ function sourceURL(kind,t){return 'https://www.youtube.com/watch?v='+encodeURICo
 function placeholder(){return '<div class="player-placeholder"><span class="play">♫</span><button class="primary" data-action="play">播放片段</button><p class="caption">音源由 YouTube 播放</p></div>'}
 function reviewPager(kind,t){const arr=kind==='motif'?motifs:tracks;const pos=arr.findIndex(x=>x.id===t.id);return '<nav class="review-pager" aria-label="连续听辨"><button data-action="review-step" data-step="-1"'+(pos<=0?' disabled':'')+'>‹ 上一首</button><span class="review-position">'+(pos+1)+' / '+arr.length+'</span><button class="primary" data-action="review-step" data-step="1"'+(pos>=arr.length-1?' disabled':'')+'>下一首 ›</button></nav>'}
 function reviewStep(step){const kind=state.reviewKind,arr=kind==='motif'?motifs:tracks;const pos=arr.findIndex(x=>x.id===state.reviewId);const next=arr[pos+step];if(pos<0||!next)return;renderReview(kind,next.id);play(0,true)}
-function renderReview(kind,id){const t=vt(kind,id);state.view='review';state.reviewKind=kind;state.reviewId=t.id;state.playStart=0;const isM=kind==='motif';show(backBtn(isM?'motifs':'listen','返回清单')+'<div class="essay-head"><span class="pill">No. '+id+'</span><h1 style="margin-top:10px">'+esc(t.title)+'</h1><p class="muted">'+(isM?'Der Ring des Nibelungen':esc(t.composer+' · '+t.work))+'</p></div><div class="playerwrap" id="playerwrap">'+placeholder()+'</div><div class="nodes">'+nodesFor(kind,t).map(s=>'<button data-action="play-node" data-start="'+s+'">'+(s===0?'开头':timeText(s))+'</button>').join('')+'<button data-action="random-node">随机片段</button></div><div class="card"><dl class="facts">'+(isM?'<dt>标准标题</dt><dd>'+esc(t.title)+'</dd><dt>编号</dt><dd>No. '+id+'</dd>':'<dt>작곡가</dt><dd>'+esc(t.composer)+'</dd><dt>작품</dt><dd>'+esc(t.work)+' ('+t.year+')</dd><dt>양식</dt><dd>'+esc(t.style)+'</dd><dt>장르</dt><dd>'+esc(t.genre)+'</dd><dt>편성·형식</dt><dd>'+esc(t.form)+'</dd><dt>음악적 특징</dt><dd>'+esc(t.feature[0])+'</dd>')+'</dl><p class="caption">音源：'+esc(isM?'Wagner Leitmotifs · 教授指定播放列表':t.source)+'</p><a href="'+sourceURL(kind,t)+'" target="_blank" rel="noopener">在 YouTube 打开原视频</a><details class="source-edit"><summary>管理音源与播放节点</summary><label>YouTube 视频地址或 ID</label><input class="input" id="source-edit" value="'+esc(videoFor(kind,t))+'">'+(!isM?'<label>播放节点（秒，逗号分隔）</label><input class="input" id="nodes-edit" value="'+esc(nodesFor(kind,t).join(', '))+'"><p class="caption">预设节点为初始建议，可在试听时调整为最能代表风格的位置。</p>':'')+'<div class="toolbar"><button data-action="source-save">保存</button><button data-action="source-reset">恢复默认</button></div><label>可选：导入自己合法持有的本地音频（保留在本浏览器，考试时不显示标题）</label><input type="file" accept="audio/*" id="local-audio"><button data-action="audio-delete">删除本地音频</button></details></div><div class="toolbar"><button class="primary" data-action="mark-listen">记为已复习</button><button data-action="drill-one">练习本曲</button></div>'+reviewPager(kind,t))}
+function renderReview(kind,id){const t=vt(kind,id);state.view='review';state.reviewKind=kind;state.reviewId=t.id;const original=state.reviewReturn?state.quiz?.items[state.reviewReturn.index]:null;state.playStart=original?.kind===kind&&original.id===t.id?original.start:0;const isM=kind==='motif';show((state.reviewReturn?paperReturnButton():backBtn(isM?'motifs':'listen','返回清单'))+'<div class="essay-head"><span class="pill">No. '+id+'</span><h1 style="margin-top:10px">'+esc(t.title)+'</h1><p class="muted">'+(isM?'Der Ring des Nibelungen':esc(t.composer+' · '+t.work))+'</p></div><div class="playerwrap" id="playerwrap">'+placeholder()+'</div><div class="nodes">'+(original?'<button class="primary" data-action="play-node" data-start="'+state.playStart+'">播放原考试片段 · '+timeText(state.playStart)+'</button>':'')+nodesFor(kind,t).map(s=>'<button data-action="play-node" data-start="'+s+'">'+(s===0?'开头':timeText(s))+'</button>').join('')+'<button data-action="random-node">随机片段</button></div><div class="card"><dl class="facts">'+(isM?'<dt>标准标题</dt><dd>'+esc(t.title)+'</dd><dt>编号</dt><dd>No. '+id+'</dd>':'<dt>작곡가</dt><dd>'+esc(t.composer)+'</dd><dt>작품</dt><dd>'+esc(t.work)+' ('+t.year+')</dd><dt>양식</dt><dd>'+esc(t.style)+'</dd><dt>장르</dt><dd>'+esc(t.genre)+'</dd><dt>편성·형식</dt><dd>'+esc(t.form)+'</dd><dt>음악적 특징</dt><dd>'+esc(t.feature[0])+'</dd>')+'</dl><p class="caption">音源：'+esc(isM?'Wagner Leitmotifs · 教授指定播放列表':t.source)+'</p><a href="'+sourceURL(kind,t)+'" target="_blank" rel="noopener">在 YouTube 打开原视频</a><details class="source-edit"><summary>管理音源与播放节点</summary><label>YouTube 视频地址或 ID</label><input class="input" id="source-edit" value="'+esc(videoFor(kind,t))+'">'+(!isM?'<label>播放节点（秒，逗号分隔）</label><input class="input" id="nodes-edit" value="'+esc(nodesFor(kind,t).join(', '))+'"><p class="caption">预设节点为初始建议，可在试听时调整为最能代表风格的位置。</p>':'')+'<div class="toolbar"><button data-action="source-save">保存</button><button data-action="source-reset">恢复默认</button></div><label>可选：导入自己合法持有的本地音频（保留在本浏览器，考试时不显示标题）</label><input type="file" accept="audio/*" id="local-audio"><button data-action="audio-delete">删除本地音频</button></details></div><div class="toolbar"><button class="primary" data-action="mark-listen">记为已复习</button><button data-action="drill-one">练习本曲</button></div>'+(state.reviewReturn?'<div class="toolbar">'+paperReturnButton()+'</div>':reviewPager(kind,t)))}
 let idbPromise;function openDB(){if(!idbPromise)idbPromise=new Promise((resolve,reject)=>{let r=indexedDB.open('fen-opera-audio',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});return idbPromise}
 async function audioIO(action,k,file){const d=await openDB();return new Promise((resolve,reject)=>{const tx=d.transaction('files',action==='get'?'readonly':'readwrite'),s=tx.objectStore('files'),r=action==='get'?s.get(k):action==='put'?s.put(file,k):s.delete(k);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
 function nowItem(){if(state.view==='quiz'){const q=state.quiz.items[state.quizPos];return [q.kind,vt(q.kind,q.id),q.start]}return [state.reviewKind,vt(state.reviewKind,state.reviewId),state.playStart]}
@@ -272,216 +276,232 @@ if(local){activeObjectURL=URL.createObjectURL(local);box.innerHTML='<audio id="n
 const id=videoFor(kind,t),params=new URLSearchParams({autoplay:'1',playsinline:'1',rel:'0',start:String(Math.max(0,start)),enablejsapi:'1',origin:location.origin});if(state.view==='quiz'&&kind==='track'&&!full)params.set('end',String(Math.max(0,start)+35));box.innerHTML='<iframe id="ytframe" title="YouTube 音乐播放器" src="https://www.youtube.com/embed/'+encodeURIComponent(id)+'?'+params+'" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';attachYT(box,start,kind,full)}
 function attachYT(box,start,kind,full){if(!window.YT?.Player){if(!document.getElementById('yt-api')){const s=document.createElement('script');s.id='yt-api';s.src='https://www.youtube.com/iframe_api';document.head.appendChild(s)}window.onYouTubeIframeAPIReady=()=>{if(box===document.getElementById('playerwrap'))attachYT(box,start,kind,full)};return}
 try{activePlayer=new YT.Player('ytframe',{events:{onReady:ev=>{if(box!==document.getElementById('playerwrap'))return;const dur=ev.target.getDuration?.();if(kind==='track'&&dur&&start>dur-20){ev.target.seekTo(Math.max(0,dur-35),true)}},onError:()=>{if(box!==document.getElementById('playerwrap'))return;flash('该录音可能禁止嵌入，尝试外部打开或在曲目详情换源。')},onStateChange:ev=>{if(ev.data===1&&kind==='track'){let duration=ev.target.getDuration?.();if(duration&&start>duration-20&&ev.target.getCurrentTime()>duration-15)ev.target.seekTo(Math.max(0,duration-35),true)}}}})}catch{}}
-// The professor's lecture vocabulary and passage-specific distinctions.
-// [prompt, correct option, contrasting option, short rationale, lecture slide]
-const QSTYLE='이 곡이 속한 오페라의 양식은 무엇인가?';
-const QGENRE='이 곡이 속한 오페라의 장르로 알맞은 것은?';
-const QTERM='이 곡과 가장 직접적으로 관련된 음악사적 용어는?';
-const QFEAT='이 곡 또는 작품의 음악적 특징으로 더 알맞은 것은?';
-const QCONTEXT='이 곡이 속한 작품의 역사적·문화적 배경으로 알맞은 것은?';
-const QPERIOD='이 작품은 작곡가의 창작 시기 중 어느 시기에 해당하는가?';
-const QLECTURE='강의에서 이 청취곡을 어떤 특징의 예로 제시했는가?';
+// Short, single-scope listening questions. The lecture references identify
+// the course concept, not an assertion that every excerpt contains it.
+const BANK_VERSION='short-v17';
+const QSTYLE='오페라 양식은?';
+const QGENRE='오페라 장르는?';
+const QPERIOD='작곡가의 창작 시기는?';
+const QTERM='작품 관련 핵심 용어는?';
+const QTHEME='작품의 중심 주제는?';
+const QERA='Bel Canto의 시기 구분은?';
+const QCONTEXT='해당 사조의 배경은?';
+const QCOMPOSER='작곡가는?';
+const QWORK='오페라 제목은?';
+const QKEY='강의의 작곡가별 핵심어는?';
+const QFEATURE='해당 양식의 특징은?';
+const QACT='오페라의 막 수는?';
+const QORDER='반지 시리즈의 순서는?';
+const QARR='반지 시리즈에 속하는가?';
 const academicBank={
 1:[
-[QLECTURE,'operatic madness','Amor violento','Lucia의 Mad scene은 여주인공의 광기와 기교적 표현의 예이다.','8강 14쪽'],
-[QSTYLE,'Bel Canto','Verismo','19세기 전반 이탈리아의 Bel Canto 오페라이다.','7강 12–13쪽'],
-[QFEAT,'화려한 기교적 장식음과 인물의 심리 묘사','무한선율과 관현악 중심의 극적 구조','Bel Canto 후기의 광기 장면은 성악 기교로 인물의 심리를 표현한다.','8강 3·14쪽'],
-['이 장면을 포함한 작품의 극적 성격은?','비극적·낭만적 드라마','희극적 상황과 행복한 결말','Lucia di Lammermoor는 비극적 사랑을 다룬다.','8강 14–16쪽'],
-[QFEAT,'이탈리아적 서정성을 바탕으로 한 극적 전개','프랑스 Grand Opéra의 볼거리 중심 구성','Donizetti는 풍부한 선율과 극적 전개를 중시하였다.','8강 15–16쪽']],
+[QSTYLE,'Bel Canto','Verismo','1835년 Donizetti의 Bel Canto 오페라.','7강 12–13쪽'],
+[QERA,'Bel Canto 후기','Bel Canto 전기','1830년대 이후의 Bel Canto.','8강 13–14쪽'],
+[QGENRE,'비극 오페라','희극 오페라','Lucia의 사랑과 죽음을 다룬 비극이다.','8강 14–16쪽'],
+['이 장면의 성격은?','광기(operatic madness)','결혼 장면','Lucia의 Mad scene은 광기 장면이다.','8강 14쪽']],
 2:[
-[QLECTURE,'Amor violento','operatic madness','Edgardo의 마지막 아리아는 죽음(파국)으로 향하는 사랑의 예이다.','8강 14쪽'],
-[QSTYLE,'Bel Canto 후기(1830년대 이후)','19세기 말 Verismo','Lucia di Lammermoor는 1835년 작품이다.','8강 13–16쪽'],
-['이 곡에서 드러나는 Donizetti 오페라의 특징은?','극단적이고 폭력적인 성격의 사랑','흥겨움(Delight)을 기본 목표로 한 희극적 음악','Donizetti는 비극적 사랑을 서정적인 성악 선율로 표현하였다.','8강 15쪽'],
-[QCONTEXT,'19세기 전반 이탈리아 작곡가들의 파리 오페라 진출','19세기 말 사실주의와 과학주의의 확산','1830년대 이후 Bel Canto는 극적 성악 표현을 강화하였다.','8강 13쪽']],
+[QSTYLE,'Bel Canto','Verismo','Lucia di Lammermoor(1835)는 Bel Canto 작품이다.','7강 12–13쪽 / 8강 16쪽'],
+[QERA,'Bel Canto 후기','Bel Canto 전기','1830년대 이후 작품.','8강 13–14쪽'],
+[QGENRE,'비극 오페라','희극 오페라','Edgardo가 죽은 Lucia를 그리워하는 비극의 마지막 장면이다.','8강 14쪽']],
 3:[
-[QLECTURE,'Buffa와 Seria의 요소를 결합한 Semiseria적 경향','현실을 미화하지 않는 Verismo','강의는 이 아리아를 코믹함과 감성의 결합 사례로 제시한다. 작품 자체는 Opera Buffa이다.','8강 14쪽'],
-[QGENRE,'Opera Buffa','Opera Seria','Don Pasquale는 희극 오페라이며 이 아리아는 서정적인 순간이다.','8강 14–15쪽'],
-[QSTYLE,'Bel Canto','Verismo','1843년 Donizetti의 Bel Canto 작품이다.','8강 13–15쪽'],
-[QFEAT,'희극 속 서정적이고 감성적인 표현','극 전체를 관현악으로 이끄는 무한선율','희극적 작품에서도 인물의 진지한 사랑을 아리아로 표현한다.','8강 14쪽']],
+[QGENRE,'Opera Buffa','Opera Seria','Don Pasquale 자체는 희극 오페라이다. 강의의 Semiseria적 경향과 작품의 장르는 구별한다.','8강 14–18쪽'],
+[QSTYLE,'Bel Canto','Verismo','Donizetti의 Bel Canto 오페라.','7강 13쪽'],
+[QERA,'Bel Canto 후기','Bel Canto 전기','1840년대 작품이다.','8강 13–14쪽']],
 4:[
-[QSTYLE,'Romantische Oper','Musikdrama','Weber는 독일 낭만주의 오페라를 확립하였다.','11강 5–6쪽'],
-[QCONTEXT,'독일 민족적 정체성과 민족적 정서','Risorgimento(이탈리아 통일운동)','Der Freischütz는 독일 국가주의 오페라의 상징으로 제시되었다.','11강 6쪽'],
-[QFEAT,'민요풍 멜로디를 통한 독일 민족적 감정','화려한 Cadenza 중심의 이탈리아 성악기교','사냥꾼 합창은 민요풍과 민족적 정서를 연결해 이해할 수 있다.','11강 5–6쪽'],
-['이 작품의 작곡 전통을 계승한 작곡가는?','R. Wagner','G. Verdi','Wagner는 Weber의 독일 낭만주의 전통을 계승하였다.','11강 6·11쪽'],
-[QCONTEXT,'독일 전설과 초자연적 소재','19세기 말 서민의 현실적 치정극','Der Freischütz는 전설적·초자연적 소재의 독일 낭만 오페라이다.','11강 6쪽']],
+[QSTYLE,'Romantische Oper','Musikdrama','Weber의 독일 낭만주의 오페라.','11강 6쪽'],
+[QTERM,'독일 민족주의','이탈리아 통일운동','Der Freischütz는 독일 국가주의 오페라의 상징이다.','11강 6쪽'],
+[QTHEME,'전설·초자연','현실적 치정극','독일 전설과 초자연적 인물을 다룬다.','11강 5–6쪽'],
+['전통을 계승한 작곡가는?','R. Wagner','G. Puccini','Wagner가 Weber의 전통을 계승하였다.','11강 6·11쪽']],
 5:[
-[QGENRE,'독일 희극 오페라','프랑스 Grand Opéra','Die lustigen Weiber von Windsor는 독일 희극 오페라이다.','11강 10쪽'],
-[QSTYLE,'독일 낭만주의 오페라','Wagner 후기 Musikdrama','Nicolai는 강의의 독일 낭만주의 오페라 작곡가이다.','11강 10쪽'],
-['이 작품의 성격으로 더 알맞은 것은?','낭만적 사랑과 희극적 상황','신화적 영웅과 신들의 몰락','셰익스피어의 희극을 바탕으로 한 작품이다.','11강 10쪽'],
-[QFEAT,'서정적 성악 선율을 지닌 희극적 오페라','반음계적 무한선율 중심의 악극','Nicolai의 작품은 Wagner 후기 악극과 구별된다.','11강 10·17쪽']],
+[QSTYLE,'Romantische Oper','Musikdrama','Nicolai의 독일 낭만주의 오페라.','11강 10쪽'],
+[QGENRE,'독일 희극 오페라','프랑스 Grand Opéra','Shakespeare의 희극을 바탕으로 한 독일 오페라.','11강 10쪽'],
+[QTHEME,'희극적 상황','신화적 영웅','Die lustigen Weiber von Windsor는 희극이다.','11강 10쪽']],
 6:[
-[QGENRE,'독일 낭만적 희극 오페라','프랑스 Grand Opéra','Martha는 Flotow의 독일 낭만적 희극 오페라이다.','11강 10쪽'],
-[QSTYLE,'독일 낭만주의 오페라','Musikdrama','Flotow의 1847년 작품이다.','11강 10쪽'],
-[QFEAT,'낭만적이고 서정적인 성악 선율','관현악 주도의 무한선율','이 아리아에서는 사랑에 대한 서정적 선율이 중심이다.','11강 10·17쪽'],
-['이 작품과 같은 독일 낭만주의 전통의 희극 오페라 작곡가는?','O. Nicolai','P. Mascagni','Nicolai와 Flotow는 독일 낭만주의 오페라의 예로 함께 소개되었다.','11강 10쪽']],
+[QSTYLE,'Romantische Oper','Musikdrama','Flotow의 낭만주의 독일 오페라.','11강 10쪽'],
+[QGENRE,'독일 희극 오페라','프랑스 Grand Opéra','Martha는 독일 낭만적 희극 오페라이다.','11강 10쪽'],
+[QTHEME,'낭만적 사랑','신화적 구원','Martha의 중심은 사랑과 희극적 상황이다.','11강 10쪽']],
 7:[
-[QPERIOD,'Verdi 중기(1849–1859)','Verdi 후기(1860–70년대)','Un ballo in maschera는 1859년 작품이다.','9강 12–15쪽'],
-[QLECTURE,'Verdian Baritone','Heldentenor','Eri tu는 강의에서 Verdian Baritone의 예로 제시된다.','9강 9·14쪽'],
-[QCONTEXT,'정치적 주제에서 내면적·개인적 주제로의 변화','Risorgimento와 관련된 애국적 합창 중심','Verdi 중기에는 인물의 내면과 개인의 갈등이 중심이 된다.','9강 13쪽'],
-['이 인물의 성악적·극적 역할로 더 알맞은 것은?','테너의 대척점에서 갈등을 유발하고 극의 흐름을 주도','Heldentenor로 신화적 영웅을 구현','Renato는 주인공과 대립하는 Verdian Baritone이다.','9강 14쪽'],
-['이 작품의 중심적 극적 갈등은?','사랑과 질투·배신 등 개인의 갈등','민족적 단결과 통일을 직접 호소하는 합창','Un ballo in maschera는 개인의 감정과 갈등을 중심으로 전개된다.','9강 13–14쪽']],
+[QPERIOD,'Verdi 중기','Verdi 말기','Un ballo in maschera(1859)는 중기(1849–1859)이다.','9강 9·12–14쪽'],
+[QTERM,'Verdian Baritone','Heldentenor','Eri tu는 강의에서 Verdian Baritone의 예로 제시된다.','9강 9쪽'],
+['이 시기의 주제는?','내면적·개인적 주제','애국적·정치적 주제','Verdi 중기의 주제 변화.','9강 13쪽']],
 8:[
-[QPERIOD,'Verdi 초기','Verdi 중기(1849–1859)','Nabucco는 1842년 초기 작품이다.','9강 10–11쪽'],
-[QTERM,'Risorgimento','Gesamtkunstwerk','Va, pensiero는 이탈리아 민족적 단결과 애국심의 상징이다.','9강 7·10–11쪽'],
-[QFEAT,'합창 자체로 극적 캐릭터 표현','개인의 심리 중심으로 Verdian Baritone 강화','초기 Verdi는 합창을 단순한 Back Chorus 이상으로 활용하였다.','9강 11쪽'],
-[QCONTEXT,'정치적 분열 속 이탈리아 통일운동','19세기 말 사실주의·과학주의 운동','이탈리아 통일운동과 Verdi 초기의 애국적 경향을 함께 이해한다.','9강 7·10쪽'],
-['이 합창이 상징하는 정서는?','애국심과 민족적 단결','신화적 영웅의 복수와 권력','Va, pensiero는 이탈리아의 민족적 정서와 연결된다.','9강 11쪽']],
+[QPERIOD,'Verdi 초기','Verdi 중기','Nabucco(1842)는 초기 작품이다.','9강 10–11쪽'],
+[QTERM,'Risorgimento','Gesamtkunstwerk','Va, pensiero는 이탈리아 통일운동과 연결되는 합창이다.','9강 10–11쪽'],
+['이 시기의 주제는?','애국적·정치적 주제','내면적·개인적 주제','초기 Verdi는 애국심을 근간으로 한 작품을 작곡하였다.','9강 10–11쪽'],
+['이 시기의 음악적 비중은?','합창의 비중 확대','발레의 비중 확대','합창 자체로 극적 캐릭터를 표현하였다.','9강 11쪽']],
 9:[
-[QPERIOD,'Verdi 중기(1849–1859)','Verdi 초기','La traviata는 1853년 작품이다.','9강 12–13쪽'],
-[QLECTURE,'내면적·개인적 주제','Risorgimento의 애국적 주제','Di Provenza는 강의에서 중기 주제 변화의 예이다.','9강 13쪽'],
-[QCONTEXT,'1848년 혁명 실패와 극장 검열 재개 이후의 주제 변화','19세기 초 독일 낭만주의의 민족적 정체성 확립','강의는 Verdi 중기의 주제 변화를 정치적 환경과 연결한다.','9강 13쪽'],
-['이 작곡가의 이 시기 변화가 후대에 영향을 준 사조는?','Verismo','프랑스 Grand Opéra의 형성','Verdi가 현실적·개인적 주제를 다룬 것은 후대 Verismo 발전에 영향을 주었다.','9강 13쪽']],
+[QPERIOD,'Verdi 중기','Verdi 초기','La traviata(1853)는 중기 작품이다.','9강 13쪽'],
+['이 시기의 주제는?','내면적·개인적 주제','애국적·정치적 주제','Di Provenza는 중기의 주제 변화에 대한 강의 예시이다.','9강 13쪽'],
+['이 시기의 사회적 배경은?','극장 검열의 재개','이탈리아 통일 이후','1848년 혁명 실패 후 검열이 재개되었다.','9강 13쪽']],
 10:[
-[QPERIOD,'Verdi 말기(1870년 이후)','Verdi 중기(1849–1859)','Otello는 1887년 작품으로 강의의 말기에 속한다.','9강 16쪽'],
-[QLECTURE,'Verdian Baritone','Heldentenor','Credo는 Verdian Baritone의 극적 자질을 보여주는 Iago의 아리아이다.','9강 14쪽'],
-[QFEAT,'Verismo를 예견하는 극적 표현과 Wagnerian적 취향','Bel Canto 초기 전통에 충실한 애국적 합창','강의는 Otello를 Verdi 말기의 새로운 극적 표현으로 설명한다.','9강 16쪽'],
-['이 작품의 음악적 경향과 관련된 작곡가는?','R. Wagner','G. Rossini','Otello는 Wagnerian적 취향을 보이는 Verdi 말기 작품이다.','9강 16쪽'],
-['이 인물의 특징으로 적절한 것은?','주인공과 대립하며 작품 전체의 갈등을 주도','신화적 영웅의 용맹을 구현','Iago는 Otello와 대립하며 극적 갈등을 유발한다.','9강 14쪽']],
+[QPERIOD,'Verdi 말기','Verdi 중기','Otello(1887)는 말기 작품이다.','9강 16쪽'],
+[QTERM,'Verdian Baritone','Heldentenor','Credo는 Iago의 Verdian Baritone 아리아이다.','9강 14쪽'],
+['음악사적 의의는?','Verismo의 예견','Bel Canto의 확립','강의에서 Otello는 Verismo의 예견으로 제시된다.','9강 16쪽'],
+['이 작품의 음악적 경향은?','Wagnerian','Rossinian Model','Otello는 강의에서 Wagnerian적 취향을 보이는 말기 작품으로 제시된다.','9강 16쪽']],
 11:[
-[QPERIOD,'Verdi 중기(1849–1859)','Verdi 후기(1860–70년대)','Rigoletto는 1851년 중기 작품이다.','9강 13쪽'],
-[QFEAT,'네 인물의 서로 다른 감정을 동시에 표현','합창 자체로 민족적 단결을 표현','이 4중창은 네 인물의 상반된 감정과 극적 상황을 결합한다.','9강 13–14쪽'],
-[QCONTEXT,'정치적 주제에서 내면적·개인적 주제로의 변화','Grand Opera의 웅장한 스케일과 발레 중심','Rigoletto는 중기의 개인적·내면적 주제를 대표한다.','9강 13쪽'],
-['이 곡의 극적 전개에서 중심이 되는 것은?','사랑·질투·복수 등 개인의 감정','국가의 독립을 위한 집단적 호소','4중창은 각 인물이 서로 다른 감정에 놓인 장면이다.','9강 13쪽']],
+[QPERIOD,'Verdi 중기','Verdi 말기','Rigoletto(1851)는 중기(1849–1859) 작품이다.','9강 13쪽'],
+['이 시기의 주제는?','내면적·개인적 주제','애국적·정치적 주제','Rigoletto는 교수 PPT에서 중기의 주제 변화 예로 제시된다.','9강 13쪽'],
+['이 시기의 사회적 배경은?','극장 검열의 재개','이탈리아 통일 이후','1851년은 통일 이전으로 강의의 중기(1849–1859)이다.','9강 13쪽']],
 12:[
-[QPERIOD,'Rossini 말기(프랑스 파리 오페라 시대)','Rossini 중기(1816–1823)','Le Comte Ory는 1828년 파리 시기의 작품이다.','8강 9·12쪽'],
-[QSTYLE,'Bel Canto','Verismo','Rossini의 화려한 성악 기교와 희극성이 함께 나타난다.','8강 6–7쪽'],
-[QFEAT,'흥겨운 리듬과 화려한 기교적 표현','격양된 감정으로 미화되지 않은 현실 표현','Rossini는 흥겨움(Delight)과 뛰어난 테크닉을 중시하였다.','8강 6–7쪽'],
-[QGENRE,'프랑스어 2막 희극 오페라','프랑스 5막 Grand Opéra','Le Comte Ory는 1828년 파리에서 초연된 2막 프랑스어 희극 오페라이다. 강의 표의 세부 장르 칸은 비어 있다.','8강 12쪽 / Opéra-Comique 작품 안내']],
+[QPERIOD,'Rossini 말기','Rossini 중기','Le Comte Ory(1828)는 파리 말기(1825–1829) 작품이다.','8강 9·12쪽'],
+[QACT,'2막','5막','Le Comte Ory는 2막이다. PPT 작품 표의 장르가 비어 있어 장르를 단정하는 문제는 제외한다.','작품의 막 수'],
+[QKEY,'흥겨움(Delight)','깊은 우수','Rossini가 진정한 이탈리아 음악의 기본이자 목표로 제시한 것은 흥겨움이다.','8강 7쪽']],
 13:[
-[QGENRE,'Grand Opéra','Opera Buffa','Guillaume Tell은 Rossini 최후의 오페라이자 Grand Opéra이다.','8강 9·12쪽'],
-[QPERIOD,'Rossini 말기(1825–1829)','Rossini 중기(1816–1823)','1829년 파리 시기의 마지막 오페라이다.','8강 9쪽'],
-[QLECTURE,'Romantic Overture의 모델','Musikdrama의 무한선율','Guillaume Tell 서곡은 강의에서 Romantic Overture의 모델로 제시된다.','8강 9쪽'],
-[QCONTEXT,'프랑스 Grand Opéra의 발전','이탈리아 Verismo의 사실주의 운동','Rossini가 파리에서 Grand Opéra 전통에 기여하였다.','12강 4–6쪽']],
+[QGENRE,'Grand Opéra','Opéra Comique','Guillaume Tell(1829)은 Grand Opéra이다.','8강 9·12쪽 / 12강 6쪽'],
+[QPERIOD,'Rossini 말기','Rossini 중기','Rossini의 마지막 오페라.','8강 9쪽'],
+[QTERM,'Romantic Overture','Musikdrama','강의에서 Romantic Overture의 모델로 제시된다.','8강 9쪽'],
+[QFEATURE,'화려한 스펙터클','소규모 편성','Grand Opéra는 대규모 무대와 스펙터클을 중시한다. 서곡 자체에 무대장치가 있다는 뜻은 아니다.','12강 4–7쪽']],
 14:[
-[QGENRE,'Melodramma giocoso','Melodramma serio','La Cenerentola는 강의 표에서 멜로드라마 조코소로 분류된다.','8강 11쪽'],
-[QPERIOD,'Rossini 중기(1816–1823)','Rossini 말기(1825–1829)','La Cenerentola는 1817년 중기 작품이다.','8강 8쪽'],
-[QTERM,'Bravura 스타일','무한선율','Cadenza와 빠른 passage 선율의 기교적 표현이 Rossini 성악 양식의 특징이다.','8강 4·6쪽'],
-[QFEAT,'명확한 리듬과 빠른 passage 선율','긴 호흡과 깊은 우수 중심의 Bellini적 선율','Rossini의 흥겨움과 기교적 리듬을 구분해 듣는다.','8강 6–7쪽 / 9강 4쪽'],
-[QSTYLE,'Bel Canto','Verismo','화려한 장식음과 기교적 가창이 중심이다.','7강 12–13쪽']],
+[QGENRE,'Melodramma giocoso','Opera Seria','La Cenerentola는 melodramma giocoso이다.','8강 11쪽'],
+[QPERIOD,'Rossini 중기','Rossini 말기','1817년 작품. 중기(1816–1823)이다.','8강 8쪽'],
+[QSTYLE,'Bel Canto','Verismo','Rossini의 Bel Canto 오페라.','8강 6쪽'],
+[QKEY,'흥겨움(Delight)','깊은 우수','Rossini의 미학적 핵심어는 흥겨움이다.','8강 7쪽']],
 15:[
-[QGENRE,'Melodramma serio','Opera Semiseria','I puritani는 강의 표에서 melodramma serio로 분류된다.','9강 5쪽'],
-[QSTYLE,'Bel Canto','Verismo','Bellini의 1835년 작품이다.','9강 2–5쪽'],
-[QFEAT,'깊은 우수와 우아한 흐름의 선율','명확한 리듬과 흥겨움 중심의 Rossini적 표현','Bellini의 아리아는 깊은 우수와 긴 호흡을 강조한다.','9강 3–4쪽'],
-['이 오페라의 초연 환경으로 알맞은 것은?','1830년대 파리 Théâtre-Italien','1820년대 독일 Romantische Oper 극장','I puritani는 1835년 파리 Théâtre-Italien에서 초연되었다.','9강 5쪽']],
+[QGENRE,'Melodramma serio','Opera Semiseria','I puritani는 3막 melodramma serio이다.','9강 5쪽'],
+[QSTYLE,'Bel Canto','Verismo','Bellini의 1835년 작품.','9강 2–5쪽'],
+[QERA,'Bel Canto 후기','Bel Canto 전기','1830년대 이후의 Bel Canto.','8강 13쪽'],
+[QKEY,'깊은 우수','흥겨움(Delight)','Bellini의 아리아는 깊은 우수와 고고한 기품을 강조한다.','9강 4쪽']],
 16:[
-[QGENRE,'Melodramma serio','Melodramma giocoso','I puritani는 3막 melodramma serio이다.','9강 5쪽'],
-[QSTYLE,'Bel Canto 후기','Musikdrama','1835년의 이탈리아 성악 전통을 보여준다.','8강 13쪽 / 9강 5쪽'],
-[QFEAT,'높은 음역의 성악 표현과 서정적 선율','Arioso와 무한선율로 아리아 경계를 해체','후기 Bel Canto의 성악적 표현 확대와 Bellini의 서정성을 연결할 수 있다.','8강 13쪽 / 9강 4쪽'],
-['이 작품의 음악사적 위치로 알맞은 것은?','1830년대 이탈리아 작곡가들의 파리 진출','1870년대 바이로이트 반지 시리즈','I puritani는 파리에서 초연된 Bellini의 마지막 오페라이다.','9강 5쪽']],
+[QGENRE,'Melodramma serio','Melodramma giocoso','I puritani는 melodramma serio이다.','9강 5쪽'],
+[QSTYLE,'Bel Canto','Verismo','Bellini의 Bel Canto 오페라이다.','9강 2–5쪽'],
+[QERA,'Bel Canto 후기','Bel Canto 전기','1835년 작품.','8강 13쪽'],
+[QACT,'3막','2막','I puritani는 3막이다.','9강 5쪽']],
 17:[
-[QGENRE,'Opera Semiseria','Melodramma serio','La sonnambula는 Bellini의 비극적 결말 작품들과 달리 opera semiseria이다.','9강 3·5쪽'],
-[QSTYLE,'Bel Canto','Verismo','1831년 Bellini의 Bel Canto 작품이다.','9강 2–5쪽'],
-[QFEAT,'깊은 우수와 긴 호흡의 phrasing','격양된 감정을 현실적으로 분출하는 Verismo','Bellini의 아리아는 우아한 선율과 긴 호흡이 특징이다.','9강 4쪽'],
-['이 작품이 다른 Bellini 작품과 구별되는 특징은?','Semiseria와 행복한 결말','심각한 비극적 결말','La sonnambula는 Bellini의 비극적 결말의 예외로 제시된다.','9강 3쪽']],
+[QGENRE,'Opera Semiseria','Tragedia lirica','La sonnambula는 Bellini의 예외적인 Semiseria 작품이다.','9강 3·5쪽'],
+[QSTYLE,'Bel Canto','Verismo','Bellini의 1831년 작품.','9강 2–5쪽'],
+['작품의 결말은?','행복한 결말','비극적 결말','Amina의 오해가 풀리고 사랑이 이루어진다.','9강 3쪽'],
+[QKEY,'깊은 우수','흥겨움(Delight)','Bellini의 아리아에 대한 강의 핵심어.','9강 4쪽']],
 18:[
-[QGENRE,'Tragedia lirica','Opera Semiseria','Norma는 강의 작품 표에 tragedia lirica로 분류된다.','9강 5쪽'],
-[QSTYLE,'Bel Canto','Musikdrama','Bellini의 대표적인 Bel Canto 오페라이다.','7강 12–13쪽 / 9강 4쪽'],
-[QFEAT,'우아한 흐름의 선율과 긴 호흡의 phrasing','명확한 리듬과 빠른 passage 중심','Bellini의 아리아는 긴 호흡과 고고한 기품을 추구한다.','9강 4쪽'],
-['이 작곡가의 선율 미학으로 알맞은 것은?','단순한 선율 중심, 힘과 여백의 균형','극단적 반음계 화성에 의한 조성 해체','Bellini는 선율 중심의 음악과 여백의 균형미를 발전시켰다.','9강 3쪽']],
+[QGENRE,'Tragedia lirica','Opera Semiseria','Norma는 tragedia lirica이다.','9강 5쪽'],
+[QSTYLE,'Bel Canto','Verismo','Bellini의 Bel Canto 오페라이다.','9강 2–5쪽'],
+[QKEY,'깊은 우수','흥겨움(Delight)','Bellini의 아리아는 깊은 우수, 고고한 기품이 특징이다.','9강 4쪽'],
+['강의에서 강조한 phrasing은?','긴 호흡','짧은 호흡','Bellini는 긴 호흡이 요구되는 phrasing을 강조한다.','9강 4쪽']],
 19:[
-[QSTYLE,'Verismo','Bel Canto','Cavalleria rusticana는 1890년 대표적인 Verismo Opera이다.','10강 2–3쪽'],
-[QCONTEXT,'19세기 말 사실주의·과학주의와 현실적 주제','19세기 전반 성악 기교 중심의 Bel Canto','Verismo는 객관적으로 증명 가능한 현실에 가치를 둔다.','10강 2쪽'],
-['이 간주곡이 속한 작품의 주제로 알맞은 것은?','시칠리아 서민의 삼각관계와 질투','북유럽 신화와 신들의 운명','Cavalleria rusticana는 질투에 따른 비극을 사실적으로 다룬다.','10강 3쪽'],
-['이 작품과 관련된 역사적 사건은?','Sonzogno 출판사 단막 오페라 공모전 성공','Risorgimento를 위한 정치적 합창의 성공','Mascagni의 작품은 Sonzogno(쏜쪼뇨)의 단막 오페라 공모전에서 1위를 하였다.','10강 3쪽']],
+[QSTYLE,'Verismo','Bel Canto','1890년 대표적인 Verismo Opera이다.','10강 2–3쪽'],
+[QCONTEXT,'사실주의·과학주의','계몽주의·고전주의','Verismo는 사실주의와 과학주의와 관련된다.','10강 2쪽'],
+[QTHEME,'서민의 현실적 삶','신화적 영웅','시칠리아 서민의 질투와 비극을 다룬다.','10강 3쪽'],
+[QACT,'1막','2막','Cavalleria rusticana는 단막 오페라이다.','10강 3–4쪽']],
 20:[
-[QSTYLE,'Verismo','Bel Canto','Pagliacci는 1892년 Leoncavallo의 Verismo 작품이다.','10강 2·4쪽'],
-[QFEAT,'현실을 미화하지 않고 격양된 감정으로 분출','가창의 아름다움과 기교 자체를 중심으로 표현','Canio의 아리아는 인간의 절박한 감정을 직접 표현한다.','10강 2·4쪽'],
-[QCONTEXT,'사실주의와 과학주의의 영향','신화와 초자연적 힘의 표현','Verismo는 현실에 바탕을 둔 주제를 다룬다.','10강 2쪽'],
-['이 작품의 창작에 직접 계기가 된 오페라는?','Cavalleria rusticana','Guillaume Tell','Leoncavallo는 Mascagni의 성공을 목격한 후 Pagliacci를 작곡하였다.','10강 4쪽'],
-['이 작품의 극적 주제는?','서민의 처참하고 잔혹한 치정극','기사의 초자연적 모험과 권선징악','Pagliacci의 치정극은 Verismo의 사실적 주제와 관련된다.','10강 4쪽']],
-21:[
-['강의 청취목록에 기재된 이 작곡가의 이탈리아 시기와 관련된 음악 전통은?','Rossinian Model','Wagner 후기 Musikdrama','Meyerbeer의 이탈리아 시기는 Rossini의 전통을 계승하였다. 청취목록 21번 음원과 작품 표기는 교수 확인이 필요하다.','11강 7–9쪽'],
-['강의 청취목록상 이 작곡가가 이후 파리에서 발전시킨 양식은?','Grand Opéra','Verismo','Meyerbeer는 프랑스 Grand Opéra 발전을 주도하였다. 21번 녹음의 동일성은 미확인이다.','12강 6쪽'],
-['청취목록상 이 작곡가의 음악에 결합된 전통은?','이탈리아 스타일과 독일식 오케스트라 스타일','독일 Musikdrama와 이탈리아 Verismo','Meyerbeer의 작곡 전통에 대한 강의 내용이다. 21번은 교수 확인 전까지 목록 기준으로 연습한다.','11강 7–8쪽']],
+[QSTYLE,'Verismo','Bel Canto','Pagliacci(1892)는 대표적 Verismo 작품이다.','10강 2·4쪽'],
+[QCONTEXT,'사실주의·과학주의','계몽주의·고전주의','Verismo는 사실주의, 과학주의의 영향을 받았다.','10강 2쪽'],
+[QTHEME,'현실적 치정극','신화적 영웅담','Pagliacci는 서민의 비극적 치정극이다.','10강 4쪽'],
+[QACT,'2막','1막','Pagliacci는 2막 오페라이다.','10강 4쪽']],
+21:[], // Professor told the class to disregard this uncertain recording.
 22:[
-[QGENRE,'Grand Opéra','Opéra Lyrique','Les Huguenots는 5막 Grand Opéra이다.','11강 9쪽 / 12강 6쪽'],
-[QCONTEXT,'정치적·종교적 압제와 역사적 사건','19세기 말 서민의 현실적 치정극','Les Huguenots는 역사적 종교 갈등을 다룬 Grand Opéra이다.','12강 4·6쪽'],
-[QFEAT,'이탈리아 스타일과 독일식 오케스트라 스타일','독일 민요풍 선율 중심의 Romantische Oper','Meyerbeer는 이탈리아 성악 전통과 독일식 관현악을 결합하였다.','11강 7쪽'],
-['이 작품이 속한 오페라 전통의 주요 특징은?','화려한 스펙터클·대규모 합창과 발레','소규모 편성·대화체 중심의 Opéra Comique','Grand Opéra의 대규모 무대는 강의의 핵심 비교점이다.','12강 4–7쪽'],
-['이 작곡가는 어느 나라의 오페라 발전을 주도하였는가?','프랑스 Grand Opéra','이탈리아 Verismo','Meyerbeer는 독일 출신이지만 프랑스 Grand Opéra의 발전을 주도하였다.','12강 6쪽']],
+[QGENRE,'Grand Opéra','Opéra Comique','Les Huguenots는 5막 Grand Opéra이다.','11강 9쪽 / 12강 6쪽'],
+[QTHEME,'종교적 갈등','신화적 갈등','16세기 프랑스의 종교적 대립을 다룬다.','12강 4·6쪽'],
+[QACT,'5막','3막','강의에서 5막 Grand Opéra로 제시된다.','11강 9쪽'],
+[QFEATURE,'대규모 스펙터클','소규모 편성','Grand Opéra라는 장르의 특징을 묻는다. 이 독창 자체의 특징을 묻는 것이 아니다.','12강 5·7쪽']],
 23:[
-[QTERM,'Tristan chord','Rossinian crescendo','Tristan und Isolde는 Tristan chord를 통한 조성 해체 시도의 대표 예이다.','11강 17·23쪽'],
-[QGENRE,'Musikdrama','Romantische Oper','강의에서 Wagner 후기 악극으로 분류된다.','11강 17·23쪽'],
-[QFEAT,'반음계적 화성과 조성 해체 시도','유연한 레가토 선율과 Cadenza 중심','반음계적 화성과 해결 지연이 이 전주곡의 핵심이다.','11강 17쪽'],
-[QPERIOD,'Wagner 후기 오페라 작품','Wagner 중기 오페라 작품','강의의 작품 분류에서 Tristan und Isolde는 후기이다.','11강 23쪽'],
-['이 작품의 음악적 이념과 연결되는 개념은?','Gesamtkunstwerk','Risorgimento','음악과 극의 통합을 추구하는 Wagner의 후기 작품이다.','11강 16–17·23쪽']],
+[QGENRE,'Musikdrama','Romantische Oper','Wagner의 후기 악극이다.','11강 17·23쪽'],
+[QPERIOD,'Wagner 후기','Wagner 중기','Tristan und Isolde는 PPT의 후기 작품이다.','11강 23쪽'],
+['대표적인 화성어법은?','Tristan chord','12음 기법','Tristan chord로 고전주의 조성의 해체를 시도한 대표 예이다.','11강 17쪽'],
+[QFEATURE,'무한선율','Number Opera','Musikdrama는 Number Opera에서 무한선율로 변화한다.','11강 17쪽']],
 24:[
-[QGENRE,'Romantische Oper','Musikdrama','Tannhäuser는 강의에서 Wagner 중기 독일 낭만 오페라로 분류된다.','11강 21쪽'],
-[QPERIOD,'Wagner 중기 오페라 작품','Wagner 초기 오페라 작품','1845년 Tannhäuser는 Wagner 중기 작품이다.','11강 20–21쪽'],
-['강의에서 이 오페라의 중요한 음악사적 특징으로 제시한 것은?','Leitmotiv가 본격적으로 사용된 오페라','Tristan chord로 고전주의 조성을 해체한 후기 악극','Tannhäuser는 주도동기의 본격적 사용과 관련된다.','11강 21쪽'],
-[QCONTEXT,'종교적 구원과 낭만적·초자연적 소재','현실에 바탕을 둔 서민의 치정극','Tannhäuser는 종교적 구원과 욕망의 대립을 표현한다.','11강 5·21쪽']],
+[QGENRE,'Romantische Oper','Musikdrama','Tannhäuser는 강의의 중기 낭만 오페라이다.','11강 21쪽'],
+[QPERIOD,'Wagner 중기','Wagner 후기','Tannhäuser(1845)는 중기 작품이다.','11강 21쪽'],
+[QTHEME,'종교적 구원','서민의 치정','죄와 구원을 중심으로 한 낭만 오페라이다.','11강 5·21쪽'],
+['강의의 작품 관련 기법은?','Leitmotiv','Tristan chord','Tannhäuser에서 Leitmotiv가 본격적으로 사용되었다고 강의에 제시된다.','11강 21쪽']],
 25:[
-[QGENRE,'Grand Opéra','Musikdrama','Rienzi는 강의에서 Grand Opera 양식의 초기 Wagner 작품으로 제시된다.','11강 20쪽'],
-[QPERIOD,'Wagner 초기 오페라 작품','Wagner 후기 오페라 작품','Rienzi는 Wagner 초기 작품이다.','11강 20쪽'],
-['이 작품의 오페라 양식에 영향을 준 작곡가는?','G. Meyerbeer','P. Mascagni','Wagner 초기에는 Meyerbeer의 Grand Opera의 영향이 나타난다.','11강 11·20쪽'],
-[QFEAT,'웅장한 Grand Opéra의 행진과 극적 표현','후기 Musikdrama의 신화적 Leitmotiv 중심 구성','Rienzi 서곡의 기도와 행진 주제는 초기 대형 오페라의 극적 성격을 보여준다.','11강 20쪽 / 12강 4–5쪽']],
+[QGENRE,'Grand Opéra','Musikdrama','Rienzi는 초기 Wagner의 Grand Opéra이다.','11강 20쪽'],
+[QPERIOD,'Wagner 초기','Wagner 후기','PPT의 초기 오페라 작품에 속한다.','11강 20쪽'],
+['영향을 준 작곡가는?','G. Meyerbeer','P. Mascagni','Meyerbeer의 Grand Opéra가 초기 Wagner에게 영향을 주었다.','11강 11·20쪽']],
 26:[
-[QGENRE,'Musikdrama','Grand Opéra','Die Walküre는 반지 시리즈의 두 번째 악극이다.','11강 17·22쪽'],
-[QTERM,'Gesamtkunstwerk','Risorgimento','반지 시리즈는 Gesamtkunstwerk를 구체화한 후기 작품이다.','11강 16·22쪽'],
-[QFEAT,'Leitmotiv와 관현악에 의한 극적 표현','Bel Canto의 독립적 아리아와 Cadenza 중심','여전사의 주도동기와 관현악이 장면을 이끈다.','11강 18–19·22쪽'],
-['이 작품의 신화적 배경과 관련된 작품군은?','Der Ring des Nibelungen','Wagner 초기 Grand Opera','Die Walküre는 신화에 바탕을 둔 4부작 반지 시리즈에 속한다.','11강 22쪽'],
-['반지 시리즈에서 이 작품의 순서는?','Das Rheingold 다음(두 번째 악극)','Siegfried 다음(네 번째 악극)','Die Walküre 다음 작품은 Siegfried이다.','11강 22쪽']],
+[QGENRE,'Musikdrama','Grand Opéra','Die Walküre는 후기 악극이다.','11강 22쪽'],
+[QPERIOD,'Wagner 후기','Wagner 중기','반지 시리즈는 후기 작품이다.','11강 22쪽'],
+[QTERM,'Gesamtkunstwerk','Risorgimento','반지 시리즈는 Gesamtkunstwerk를 구체화한 작품이다.','11강 16·22쪽'],
+[QORDER,'두 번째 작품','네 번째 작품','Das Rheingold 다음의 두 번째 작품이다.','11강 22쪽']],
 27:[
-[QGENRE,'Romantische Oper','Musikdrama','Lohengrin은 강의에서 독일 낭만 오페라의 마지막 작품으로 제시된다.','11강 21쪽'],
-[QPERIOD,'Wagner 중기 오페라 작품','Wagner 후기 오페라 작품','Lohengrin은 강의의 중기 작품 분류에 속한다.','11강 21쪽'],
-['이 작품에서 이어지는 음악사적 전통은?','Weber의 독일 낭만주의 오페라','Verdi의 이탈리아 통일운동 오페라','Wagner는 Weber의 낭만주의 오페라를 계승하였다.','11강 6·11·21쪽'],
-[QFEAT,'명확한 조성과 서정적 선율의 합창','Tristan chord를 통한 극단적 조성 해체','결혼 합창은 후기 Tristan und Isolde와 다른 규칙적·서정적 성격을 가진다.','11강 17·21–23쪽']],
+[QGENRE,'Romantische Oper','Musikdrama','Lohengrin은 강의의 마지막 낭만 독일 오페라이다.','11강 21쪽'],
+[QPERIOD,'Wagner 중기','Wagner 후기','PPT의 중기 오페라에 해당한다.','11강 21쪽'],
+[QARR,'속하지 않는다','속한다','Lohengrin은 반지 시리즈와 별개 작품이다.','11강 21–22쪽']],
 28:[
-[QGENRE,'Musikdrama','Grand Opéra','Götterdämmerung은 반지 시리즈의 마지막 악극이다.','11강 22쪽'],
-[QTERM,'Gesamtkunstwerk','Risorgimento','반지 시리즈는 Gesamtkunstwerk 이념의 구체적 실현이다.','11강 16·22쪽'],
-[QFEAT,'Leitmotiv의 회상과 관현악의 극적 역할','독립적인 Cadenza 중심의 Number Opera','장송행진곡은 Siegfried와 관련된 여러 동기를 회상한다.','11강 18–19·22쪽'],
-['이 음악이 포함된 반지 시리즈의 위치는?','네 번째 악극(마지막)','두 번째 악극','Götterdämmerung은 전체 반지 시리즈의 마지막 작품이다.','11강 22쪽'],
-['이 장면의 극적 대상으로 알맞은 것은?','영웅의 죽음과 비극적 운명','여신들의 기마 행렬과 영웅의 영혼 운반','Siegfried의 죽음 이후 울리는 장송 음악이다.','11강 22쪽']],
+[QGENRE,'Musikdrama','Grand Opéra','Götterdämmerung은 후기 악극이다.','11강 22쪽'],
+[QPERIOD,'Wagner 후기','Wagner 초기','반지 시리즈는 후기 작품이다.','11강 22쪽'],
+[QTERM,'Gesamtkunstwerk','Risorgimento','반지 시리즈는 Gesamtkunstwerk의 실현이다.','11강 16·22쪽'],
+[QORDER,'네 번째 작품','두 번째 작품','Götterdämmerung은 마지막 작품이다.','11강 22쪽']],
 29:[
-[QGENRE,'Musikdrama','Romantische Oper','Das Rheingold는 Wagner 후기 반지 시리즈의 첫 작품이다.','11강 22쪽'],
-[QTERM,'Gesamtkunstwerk','Risorgimento','반지 시리즈는 Wagner의 종합예술작품 이념을 구현한다.','11강 16·22쪽'],
-[QFEAT,'인물·상황과 연결된 Leitmotiv와 관현악적 색채','독립적 아리아의 장식음 중심','라인강의 소리와 인물·상황을 연결하는 관현악이 중요하다.','11강 18–19쪽'],
-['이 작품의 소재와 관련된 전통은?','신화·전설과 초월적인 힘','서민의 현실적 사랑과 치정','반지 시리즈는 신화적 소재와 권력·사랑의 갈등을 다룬다.','11강 5·22쪽'],
-['반지 시리즈에서 이 작품의 순서는?','첫 번째 작품(전야에 해당)','마지막 작품','Das Rheingold는 나머지 세 악극에 앞서는 전야이다.','11강 22쪽']],
+[QGENRE,'Musikdrama','Romantische Oper','Das Rheingold는 후기 반지 시리즈 작품이다.','11강 22쪽'],
+[QPERIOD,'Wagner 후기','Wagner 중기','PPT의 후기 작품에 해당한다.','11강 22쪽'],
+[QTERM,'Gesamtkunstwerk','Risorgimento','반지 시리즈는 Gesamtkunstwerk를 실현한 작품이다.','11강 16·22쪽'],
+[QORDER,'첫 번째 작품(전야)','네 번째 작품','Das Rheingold는 반지 시리즈의 전야에 해당한다.','11강 22쪽']],
 30:[
-[QGENRE,'Opera Buffa','Opera Seria','Il barbiere di Siviglia는 강의 표에서 Buffa로 분류된다.','8강 10쪽'],
-[QPERIOD,'Rossini 중기(1816–1823)','Rossini 말기(1825–1829)','Il barbiere di Siviglia는 1816년 작품이다.','8강 8쪽'],
-[QTERM,'Bravura 스타일','무한선율','화려한 기교와 성악적 표현은 Bel Canto의 Bravura 스타일과 관련된다.','8강 4·6쪽'],
-[QFEAT,'흥겨움(Delight), 명확한 리듬과 빠른 passage','깊은 우수와 긴 호흡의 phrasing 중심','Rossini의 음악 미학은 흥겨움과 명확한 리듬을 강조한다.','8강 6–7쪽 / 9강 4쪽'],
-[QSTYLE,'Bel Canto','Verismo','Rossini가 확립한 Bel Canto 오페라 양식의 예이다.','8강 6쪽']]
+[QGENRE,'Opera Buffa','Opera Seria','Il barbiere di Siviglia는 Opera Buffa이다.','8강 10쪽'],
+[QPERIOD,'Rossini 중기','Rossini 말기','1816년 중기 작품이다.','8강 8쪽'],
+[QSTYLE,'Bel Canto','Verismo','Rossini가 확립한 Bel Canto Opera이다.','8강 6쪽'],
+[QKEY,'흥겨움(Delight)','깊은 우수','Rossini의 기본이자 목표는 흥겨움이다.','8강 7쪽']]
 };
-// Avoid repeating an identical question when the same track is encountered twice
-// in one browser session. Every academic question carries a source locator.
+// Ask about the course-defined aesthetic priorities, not whether the
+// individual passage happens to contain a particular technique or emotion.
+for(const id of [1,2,3,14,15,16,17,18,30])academicBank[id].push(['해당 사조의 핵심 가치는?','가창의 아름다움','객관적 현실','강의에서 Bel Canto는 가창의 아름다움을 추구하는 기법으로 설명한다. 개별 작품의 현실적 소재를 부정하는 뜻은 아니다.','7강 12–13쪽 / 8강 4쪽']);
+for(const id of [19,20])academicBank[id].push(['해당 사조의 핵심 가치는?','객관적 현실','가창의 아름다움','강의에서 Verismo는 객관적으로 증명 가능한 현실에 가치를 둔다. 성악기법 자체를 부정하는 뜻은 아니다.','10강 2쪽']);
+// Carefully matched identification questions, not free-form distractors.
+const composerOther={1:15,2:16,3:30,4:5,5:6,6:5,7:15,8:4,9:2,10:20,11:15,12:22,13:25,14:3,15:1,16:2,17:1,18:1,19:20,20:19,22:12,23:13,24:4,25:13,26:13,27:4,28:13,29:4,30:3};
+// Same-composer or comparable-work alternatives; never the same opera.
+const workOther={1:3,2:3,3:1,4:5,5:6,6:5,7:10,8:11,9:11,10:7,11:9,12:13,13:12,14:30,15:18,16:18,17:18,18:17,19:20,20:19,22:12,23:25,24:27,25:23,26:28,27:24,28:29,29:26,30:14};
+// Use composer questions only when the alternative is actually another composer.
 const lastAcademicQ={};
+const examTracks=tracks.filter(t=>t.id!==21);
 function genQ(t){
- const pool=academicBank[t.id].map((v,i)=>({v,i,weight:4}));
- // A small minority of realistic identification items; never voice sex, register,
- // obvious instrumental-vocal classification, or the common Romanticism date range.
- if(t.id!==21){
-  const candidates=tracks.filter(x=>x.composer!==t.composer && (x.style===t.style || x.genre===t.genre || (x.composer==='G. Verdi'&&t.composer==='G. Verdi')));
-  const fallback=tracks.filter(x=>x.composer!==t.composer && ((t.composer==='R. Wagner'||t.composer==='G. Meyerbeer'||t.composer==='C. M. Weber'||t.composer==='O. Nicolai'||t.composer==='F. Flotow') ? ['R. Wagner','G. Meyerbeer','C. M. Weber','O. Nicolai','F. Flotow'].includes(x.composer):['G. Donizetti','G. Rossini','V. Bellini','G. Verdi','P. Mascagni','R. Leoncavallo'].includes(x.composer)));
-  const other=pick([...new Set((candidates.length?candidates:fallback).map(x=>x.composer))]);
-  if(other)pool.push({v:['이 음악의 작곡가는 누구인가?',t.composer,other,t.work+'의 작곡가는 '+t.composer+'이다.','교수 청취 목록'],i:'composer',weight:1});
-  const same=tracks.filter(x=>x.composer===t.composer&&x.work!==t.work);
-  const nearby=tracks.filter(x=>x.work!==t.work&&(x.style===t.style||x.genre===t.genre));
-  const workOther=pick([...new Set((same.length?same:nearby).map(x=>x.work))]);
-  if(workOther)pool.push({v:['이 음악은 어느 오페라에 나오는가?',t.work,workOther,t.title+'는 '+t.work+'의 음악이다.','교수 청취 목록'],i:'work',weight:1});
- }
- const options=pool.filter(x=>norm(x.v[1])!==norm(x.v[2])&&x.i!==lastAcademicQ[t.id]);
+ const pool=(academicBank[t.id]||[]).map((v,i)=>({v,i,weight:6}));
+ if(!pool.length)return null;
+ const c=vt('track',composerOther[t.id]);
+ if(c&&c.composer!==t.composer)pool.push({v:[QCOMPOSER,t.composer,c.composer,t.work+'의 작곡가는 '+t.composer+'이다.','교수 청취 목록'],i:'composer',weight:1});
+ const w=vt('track',workOther[t.id]);
+ if(w&&w.work!==t.work)pool.push({v:[QWORK,t.work,w.work,t.title+'는 '+t.work+'의 음악이다.','교수 청취 목록'],i:'work',weight:1});
+ const options=pool.filter(x=>x.i!==lastAcademicQ[t.id]);
  const total=options.reduce((n,x)=>n+x.weight,0);
  let r=Math.random()*total;
  const chosen=options.find(x=>(r-=x.weight)<0)||options[0]||pool[0];
  lastAcademicQ[t.id]=chosen.i;
  const [prompt,correct,wrong,explanation,source]=chosen.v;
- return {kind:'track',id:t.id,start:pick(nodesFor('track',t)),prompt,correct,options:shuffle([correct,wrong]),explanation,source}
+ return {kind:'track',id:t.id,start:pick(nodesFor('track',t)),prompt,correct,options:shuffle([correct,wrong]),explanation,source,bankVersion:BANK_VERSION}
 }
 function makeMotifQ(t){return {kind:'motif',id:t.id,start:0,prompt:'이 유도동기의 제목을 쓰시오.',correct:t.title}}
-function beginQuiz(items,mode){if(!items.length){flash('没有可练习的题目');return}state.quiz={items,mode,answers:{},submitted:false,started:Date.now()};state.quizPos=0;state.view='quiz';quizRender()}
-function quizStart(kind,n){const arr=kind==='motif'?motifs:tracks;beginQuiz(shuffle(arr).slice(0,n).map(kind==='motif'?makeMotifQ:genQ),'practice')}
-function mock(){show('<h1>模拟考试</h1><p class="subline">Listening · 30题</p><div class="card" style="background:#fefde1"><h2>完整听辨模拟</h2><p class="muted">以讲义术语、历史背景、作曲分期、歌剧体裁和音乐技法为主。随机曲目与片段，交卷后核对考点。</p><div class="toolbar"><select id="ratio" aria-label="题量配比"><option value="6">24首歌剧 + 6个动机</option><option value="5">25首歌剧 + 5个动机</option></select><button class="primary" data-action="mock-start">开始 30 题</button></div></div><div class="card"><h2>论述题 · 限时回忆</h2><p class="muted">抽一道题，20分钟内逐段默写或手写。每段都能独立核对。</p><button class="primary" data-action="essay-mock" style="margin-top:12px">随机一道论述题</button></div><p class="note">YouTube 原生播放器有时会显示视频标题，请尽量聆听而不看播放器。若需完全盲听，可在曲目详情导入自己的本地音频。</p>')}
-function quizRender(){const session=state.quiz;if(!session||session.submitted){go('mock');return}const q=session.items[state.quizPos],answer=session.answers[state.quizPos],t=vt(q.kind,q.id),completed=Object.values(session.answers).filter(x=>x!==undefined&&String(x).trim()).length;
-show('<section class="quiz"><div class="between"><button class="back" data-action="exit-quiz">‹ 退出练习</button><span class="pill">'+(session.mode==='mock'?'模拟考试':'随机自测')+'</span></div><div class="between"><h1>第 '+(state.quizPos+1)+' / '+session.items.length+' 题</h1><span class="caption">已答 '+completed+'</span></div><div class="progressbar"><span style="width:'+Math.round(completed/session.items.length*100)+'%"></span></div><div class="card"><div class="questiontext">'+esc(q.prompt)+'</div><div id="playerwrap" class="playerwrap">'+placeholder()+'</div><div class="toolbar"><button data-action="play">重播片段</button>'+(q.kind==='track'?'<button data-action="another-clip">另一片段</button>':'')+'<button data-action="external-audio">外部打开</button></div>'+(q.kind==='motif'?'<label>输入英文原视频小标题</label><input class="input" id="motif-answer" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Leitmotiv title" value="'+esc(answer||'')+'">':'<div class="options">'+q.options.map((x,i)=>'<button data-action="answer" data-option="'+i+'" class="'+(answer===x?'selected':'')+'"><span class="option-letter">'+(i===0?'A':'B')+'</span>'+esc(x)+'</button>').join('')+'</div>')+'</div><div class="between"><button data-action="prev-q" '+(state.quizPos===0?'disabled':'')+'>上一题</button>'+(state.quizPos===session.items.length-1?'<button class="primary" data-action="submit-quiz">交卷</button>':'<button class="primary" data-action="next-q">下一题</button>')+'</div><div class="card"><div class="dots">'+session.items.map((_,i)=>'<button class="'+(session.answers[i]?'done ':'')+(i===state.quizPos?'current':'')+'" data-action="jump" data-index="'+i+'">'+(i+1)+'</button>').join('')+'</div></div><button data-action="submit-quiz">提前交卷</button></section>')}
+function paperId(){return 'paper-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)}
+function paperScore(p){return p.items.filter((q,i)=>assess(q,p.answers[i])||p.overrides?.[i]).length}
+function paperAnswered(p){return p.items.filter((_,i)=>String(p.answers[i]??'').trim()).length}
+function paperTime(p){return new Date(p.started).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})}
+function oldBank(p){return p.items.some(q=>q.kind==='track'&&q.bankVersion!==BANK_VERSION)}
+function paperLabel(p){return p.mode==='mock'?'完整模拟考试':p.mode==='retry'?'错题重练':'随机自测'}
+function savePaper(){
+ const p=state.quiz;if(!p)return;
+ p.id??=paperId();p.position=state.quizPos;p.updatedAt=Date.now();
+ const snapshot=deepCopy(p),i=db.quizPapers.findIndex(x=>x.id===p.id);
+ if(i<0)db.quizPapers.push(snapshot);else db.quizPapers[i]=snapshot;
+ save();
+}
+function beginQuiz(items,mode){
+ items=items.filter(Boolean);
+ if(!items.length){flash('没有可练习的题目');return}
+ state.reviewReturn=null;
+ state.quiz={id:paperId(),items:deepCopy(items),mode,answers:{},submitted:false,started:Date.now()};state.quizPos=0;state.view='quiz';quizRender()
+}
+function paperHistory(){
+ state.view='papers';
+ const list=[...db.quizPapers].sort((a,b)=>(b.updatedAt||b.started)-(a.updatedAt||a.started));
+ show(backBtn('mock','返回考试')+'<h1>考试记录</h1><p class="subline">每一套试卷、答案和错题均自动保存</p>'+ (list.length?list.map(p=>'<div class="card"><div class="between"><h3>'+esc(paperLabel(p))+' · '+p.items.length+' 题</h3><span class="pill">'+(p.submitted?'已交卷':'未交卷')+'</span></div><p class="caption">'+esc(paperTime(p))+(oldBank(p)?' · 旧题库记录':'')+'</p><p>'+ (p.submitted?'得分 '+paperScore(p)+' / '+p.items.length+' · 错 '+(p.items.length-paperScore(p))+' 题':'已答 '+paperAnswered(p)+' / '+p.items.length)+'</p><div class="toolbar"><button class="primary" data-action="open-paper" data-paper="'+esc(p.id)+'">'+(p.submitted?'查看试卷与错题':'继续答题')+'</button></div></div>').join(''):'<p class="empty">还没有考试记录。开始练习后会自动保存。</p>'));
+}
+function openPaper(id,index){
+ const p=db.quizPapers.find(x=>x.id===id);
+ if(!p){flash('未找到该试卷');go('papers');return}
+ state.reviewReturn=null;state.quiz=deepCopy(p);state.quizPos=Math.min(p.items.length-1,Math.max(0,p.position||0));
+ if(p.submitted){results();if(Number.isInteger(index))document.getElementById('result-q-'+index)?.scrollIntoView({block:'start',behavior:'instant'})}
+ else{state.view='quiz';quizRender()}
+}
+function paperReturnButton(){return '<button class="primary" data-action="return-paper">‹ 返回原试卷</button>'}
+function returnFromReview(){const r=state.reviewReturn;if(r)openPaper(r.paperId,r.index);else go('papers')}
+
+function quizStart(kind,n){const arr=kind==='motif'?motifs:examTracks;beginQuiz(shuffle(arr).slice(0,n).map(kind==='motif'?makeMotifQ:genQ),'practice')}
+function mock(){show('<h1>模拟考试</h1><p class="subline">Listening · 30题</p><div class="card"><div class="between"><div><h2>考试记录</h2><p class="caption">'+db.quizPapers.filter(p=>p.submitted).length+' 套已交卷 · '+db.quizPapers.filter(p=>!p.submitted).length+' 套未交卷</p></div><button class="primary" data-nav="papers">查看试卷 ›</button></div></div><div class="card" style="background:#fefde1"><h2>完整听辨模拟</h2><p class="muted">思潮、体裁、分期、课堂关键词。短题干，A/B 单选，第21首不纳入随机考试。</p><div class="toolbar"><select id="ratio" aria-label="题量配比"><option value="6">24首歌剧 + 6个动机</option><option value="5">25首歌剧 + 5个动机</option></select><button class="primary" data-action="mock-start">开始 30 题</button></div></div><div class="card"><h2>论述题 · 限时回忆</h2><p class="muted">抽一道题，20分钟内逐段默写或手写。每段都能独立核对。</p><button class="primary" data-action="essay-mock" style="margin-top:12px">随机一道论述题</button></div><p class="note">YouTube 原生播放器有时会显示视频标题，请尽量聆听而不看播放器。若需完全盲听，可在曲目详情导入自己的本地音频。</p>')}
+function quizRender(){const session=state.quiz;if(!session||session.submitted){go('mock');return}state.view='quiz';savePaper();const q=session.items[state.quizPos],answer=session.answers[state.quizPos],t=vt(q.kind,q.id),completed=Object.values(session.answers).filter(x=>x!==undefined&&String(x).trim()).length;
+show('<section class="quiz"><div class="between"><button class="back" data-action="exit-quiz">‹ 保存并退出</button><span class="pill">'+(session.mode==='mock'?'模拟考试':'随机自测')+'</span></div>'+(oldBank(session)?'<p class="note">此为旧题库保存的试卷，部分题目已修订。可退出另开新版试卷。</p>':'')+'<div class="between"><h1>第 '+(state.quizPos+1)+' / '+session.items.length+' 题</h1><span class="caption">已答 '+completed+'</span></div><div class="progressbar"><span style="width:'+Math.round(completed/session.items.length*100)+'%"></span></div><div class="card"><div class="questiontext">'+esc(q.prompt)+'</div><div id="playerwrap" class="playerwrap">'+placeholder()+'</div><div class="toolbar"><button data-action="play">重播片段</button>'+(q.kind==='track'?'<button data-action="another-clip">另一片段</button>':'')+'<button data-action="external-audio">外部打开</button></div>'+(q.kind==='motif'?'<label>输入英文原视频小标题</label><input class="input" id="motif-answer" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Leitmotiv title" value="'+esc(answer||'')+'">':'<div class="options">'+q.options.map((x,i)=>'<button data-action="answer" data-option="'+i+'" class="'+(answer===x?'selected':'')+'"><span class="option-letter">'+(i===0?'A':'B')+'</span>'+esc(x)+'</button>').join('')+'</div>')+'</div><div class="between"><button data-action="prev-q" '+(state.quizPos===0?'disabled':'')+'>上一题</button>'+(state.quizPos===session.items.length-1?'<button class="primary" data-action="submit-quiz">交卷</button>':'<button class="primary" data-action="next-q">下一题</button>')+'</div><div class="card"><div class="dots">'+session.items.map((_,i)=>'<button class="'+(session.answers[i]?'done ':'')+(i===state.quizPos?'current':'')+'" data-action="jump" data-index="'+i+'">'+(i+1)+'</button>').join('')+'</div></div><button data-action="submit-quiz">提前交卷</button></section>')}
 function refreshQuizProgress(){if(state.view!=='quiz')return;const n=Object.values(state.quiz.answers).filter(x=>String(x??'').trim()).length;const el=document.querySelector('.quiz .between:nth-of-type(2) .caption');if(el)el.textContent='已答 '+n;const bar=document.querySelector('.quiz .progressbar span');if(bar)bar.style.width=Math.round(n/state.quiz.items.length*100)+'%';document.querySelectorAll('.dots button').forEach((x,i)=>x.classList.toggle('done',!!String(state.quiz.answers[i]??'').trim()))}
 function assess(q,ans){return norm(ans)===norm(q.correct)&&!!norm(ans)}
-function record(q,correct){const k=key(q.kind,q.id);db.marks[k]=(db.marks[k]||0)+1;let old=db.wrong[k];if(!correct){db.wrong[k]={kind:q.kind,id:q.id,miss:(old?.miss||0)+1,streak:0,due:Date.now()+10*60000}}else if(old){old.streak=(old.streak||0)+1;old.due=Date.now()+[0,3600000,14400000,86400000][Math.min(3,old.streak)];if(old.streak>=3)delete db.wrong[k]}}
-function submitQuiz(){const session=state.quiz;if(!session||session.submitted)return;const unanswered=session.items.filter((_,i)=>!String(session.answers[i]||'').trim()).length;if(unanswered&&!confirm('还有 '+unanswered+' 道未作答，确定交卷？'))return;session.submitted=true;session.items.forEach((q,i)=>record(q,assess(q,session.answers[i])));save();results()}
-function results(){const session=state.quiz;let score=session.items.filter((q,i)=>assess(q,session.answers[i])||session.overrides?.[i]).length;show('<h1>考试结果</h1><div class="card"><div class="score">'+score+' / '+session.items.length+'</div><p class="muted">正确率 '+Math.round(100*score/session.items.length)+'% · 用时 '+timeText(Math.round((Date.now()-session.started)/1000))+'</p><div class="toolbar"><button class="primary" data-action="retry-missed">只练错题</button><button data-nav="mock">再来一次</button><button data-nav="wrong">错题本</button></div></div>'+session.items.map((q,i)=>{let t=vt(q.kind,q.id),a=session.answers[i],ok=assess(q,a)||session.overrides?.[i];return '<div class="card"><div class="between"><span class="caption">第 '+(i+1)+' 题</span><span class="'+(ok?'yes':'no')+'">'+(ok?'正确':'错误')+'</span></div><h3>'+esc(t.title)+(q.kind==='track'?' · '+esc(t.work):'')+'</h3><p>'+esc(q.prompt)+'</p><p class="muted">你的答案：'+esc(a||'未答')+'</p><p class="yes">正确答案：'+esc(q.correct)+'</p>'+(q.explanation?'<div class="quiz-explanation"><p>'+esc(q.explanation)+'</p><p class="caption">'+esc(q.source||'')+'</p></div>':'')+'<div class="toolbar"><button data-action="review" data-kind="'+q.kind+'" data-id="'+q.id+'">复习音源</button>'+(q.kind==='motif'&&!ok?'<button data-action="self-correct" data-index="'+i+'">同义答案自评正确</button>':'')+'</div></div>'}).join(''))}
-function wrong(){state.view='wrong';const entries=Object.values(db.wrong).sort((a,b)=>a.due-b.due),due=entries.filter(w=>w.due<=Date.now());show('<h1>错题本</h1><p class="subline">按遗忘间隔安排复习：10分钟 → 1小时 → 4小时 → 次日。</p><div class="toolbar"><button class="primary" data-action="wrong-quiz">复习到期 '+due.length+' 项</button><button data-action="wrong-all">练习全部 '+entries.length+' 项</button></div>'+(entries.length?entries.map(w=>{let t=vt(w.kind,w.id);return '<button class="listrow" data-action="review" data-kind="'+w.kind+'" data-id="'+w.id+'"><span class="index">'+w.id+'</span><span class="info"><span class="title">'+esc(t.title)+'</span><span class="subtitle">'+(w.kind==='motif'?'Leitmotiv':esc(t.composer+' · '+t.work))+' · 错 '+w.miss+' 次</span></span><span class="caption">'+(w.due<=Date.now()?'已到期':'待复习')+'</span></button>'}).join(''):'<p class="empty">暂时没有错题。</p>'))}
+function record(q,correct){const k=key(q.kind,q.id);db.marks[k]=(db.marks[k]||0)+1;let old=db.wrong[k];if(!correct){db.wrong[k]={kind:q.kind,id:q.id,miss:(old?.miss||0)+1,streak:0,due:Date.now()+10*60000,lastPaperId:state.quiz?.id}}else if(old){old.streak=(old.streak||0)+1;old.due=Date.now()+[0,3600000,14400000,86400000][Math.min(3,old.streak)];if(old.streak>=3)delete db.wrong[k]}}
+function submitQuiz(){const session=state.quiz;if(!session||session.submitted)return;const unanswered=session.items.filter((_,i)=>!String(session.answers[i]||'').trim()).length;if(unanswered&&!confirm('还有 '+unanswered+' 道未作答，确定交卷？'))return;session.submitted=true;session.finished=Date.now();session.items.forEach((q,i)=>record(q,assess(q,session.answers[i])));savePaper();results()}
+function results(){const session=state.quiz;if(!session?.submitted){go('papers');return}state.view='results';let score=paperScore(session);show(backBtn('papers','考试记录')+'<h1>考试结果</h1>'+(oldBank(session)?'<p class="note">旧题库历史记录：部分题目或选项有误，原始作答和评分仅供回看。点击只练错题将使用新版题目。</p>':'')+'<div class="card"><div class="score">'+score+' / '+session.items.length+'</div><p class="muted">正确率 '+Math.round(100*score/session.items.length)+'% · 用时 '+timeText(Math.max(0,Math.round(((session.finished||session.updatedAt||session.started)-session.started)/1000)))+'</p><div class="toolbar"><button class="primary" data-action="retry-missed">只练错题</button><button data-nav="papers">历史试卷</button><button data-nav="mock">再来一次</button><button data-nav="wrong">错题本</button></div></div>'+session.items.map((q,i)=>{let t=vt(q.kind,q.id),a=session.answers[i],ok=assess(q,a)||session.overrides?.[i];return '<div class="card" id="result-q-'+i+'" style="scroll-margin-top:12px"><div class="between"><span class="caption">第 '+(i+1)+' 题</span><span class="'+(ok?'yes':'no')+'">'+(ok?'正确':'错误')+'</span></div><h3>'+esc(t?.title||q.correct)+(q.kind==='track'&&t?' · '+esc(t.work):'')+'</h3><p>'+esc(q.prompt)+'</p>'+(q.options?'<p class="caption">'+q.options.map((o,j)=>(j===0?'A. ':'B. ')+esc(o)).join('　／　')+'</p>':'')+'<p class="muted">你的答案：'+esc(a||'未答')+'</p><p class="yes">正确答案：'+esc(q.correct)+'</p>'+(q.explanation?'<div class="quiz-explanation"><p>'+esc(q.explanation)+'</p><p class="caption">'+esc(q.source||'')+'</p></div>':'')+'<div class="toolbar"><button data-action="review" data-origin="paper" data-index="'+i+'" data-kind="'+q.kind+'" data-id="'+q.id+'">复习音源</button>'+(q.kind==='motif'&&!ok?'<button data-action="self-correct" data-index="'+i+'">同义答案自评正确</button>':'')+'</div></div>'}).join(''))}
+function wrong(){state.view='wrong';const entries=Object.values(db.wrong).sort((a,b)=>a.due-b.due),due=entries.filter(w=>w.due<=Date.now());show('<h1>错题本</h1><p class="subline">按遗忘间隔安排复习：10分钟 → 1小时 → 4小时 → 次日。</p><div class="toolbar"><button class="primary" data-action="wrong-quiz">复习到期 '+due.length+' 项</button><button data-action="wrong-all">练习全部 '+entries.length+' 项</button><button data-nav="papers">历史试卷</button></div>'+(entries.length?entries.map(w=>{let t=vt(w.kind,w.id);return '<button class="listrow" data-action="review" data-kind="'+w.kind+'" data-id="'+w.id+'"><span class="index">'+w.id+'</span><span class="info"><span class="title">'+esc(t.title)+'</span><span class="subtitle">'+(w.kind==='motif'?'Leitmotiv':esc(t.composer+' · '+t.work))+' · 错 '+w.miss+' 次</span></span><span class="caption">'+(w.due<=Date.now()?'已到期':'待复习')+'</span></button>'}).join(''):'<p class="empty">暂时没有错题。</p>'))}
 function saveSource(){const [kind,t]=nowItem(),v=document.querySelector('#source-edit').value.trim();let id=v;if(!/^[\w-]{11}$/.test(v)){try{let u=new URL(v);id=u.hostname.includes('youtu.be')?u.pathname.slice(1):u.searchParams.get('v')||u.pathname.split('/').at(-1)}catch{}}if(!/^[\w-]{11}$/.test(id||'')){flash('请输入有效的 YouTube 视频地址或 ID');return}let n=kind==='motif'?[0]:document.querySelector('#nodes-edit').value.split(/[,，\s]+/).filter(Boolean).map(Number);if(n.some(x=>!Number.isFinite(x)||x<0)||!n.length){flash('节点请输入非负秒数');return}db.overrides[key(kind,t.id)]={video:id,nodes:[...new Set(n.map(Math.floor))]};save();flash('已保存');renderReview(kind,t.id)}
 document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.nav){if(state.view==='essay')stashEssaySession();if(state.view==='essay-edit'&&editChanged()&&!confirm('有未保存的修改，确定离开？'))return;if(state.view==='essay-edit')essayEdit=null;go(b.dataset.nav);return}let a=b.dataset.action, i=Number(b.dataset.part),id=Number(b.dataset.id);switch(a){
 case 'backup-export':backupExport(b);break;
@@ -508,32 +528,34 @@ case 'check-part':checkPart(i);break;
 case 'reveal-essay':{persistRecall();state.essayRevealed[i]=!state.essayRevealed[i];const part=document.getElementById('part-'+i),old=part.querySelector('.revealed-original');if(old)old.remove();if(state.essayRevealed[i]){const div=document.createElement('div');div.className='revealed-original';div.textContent=essays[state.essayId-1].parts[i].ko;part.insertBefore(div,document.getElementById('cn-'+i))}b.textContent=state.essayRevealed[i]?'隐藏答案':'显示答案';break}
 case 'timer':if(state.timerEnd){updateTimer();state.timerEnd=null;b.textContent='继续计时'}else{if(!state.timerRemain)state.timerRemain=1200;state.timerEnd=Date.now()+state.timerRemain*1000;b.textContent='暂停计时'}break;
 case 'timer-reset':state.timerEnd=null;state.timerRemain=1200;updateTimer();document.querySelector('[data-action="timer"]').textContent='20分钟计时';break;
-case 'review':renderReview(b.dataset.kind,id);break;
+case 'review':state.reviewReturn=b.dataset.origin==='paper'&&state.quiz?.submitted?{paperId:state.quiz.id,index:+b.dataset.index}:null;renderReview(b.dataset.kind,id);break;
+case 'return-paper':returnFromReview();break;
+case 'open-paper':openPaper(b.dataset.paper);break;
 case 'review-step':reviewStep(Number(b.dataset.step));break;
 case 'play':play(undefined,state.view!=='quiz');break;
 case 'play-node':state.playStart=+b.dataset.start;play(state.playStart,true);break;
 case 'random-node':{const [k,t]=nowItem();state.playStart=pick(nodesFor(k,t));play(state.playStart,true);break}
 case 'mark-listen':{const [k,t]=nowItem();db.marks[key(k,t.id)]=(db.marks[key(k,t.id)]||0)+1;save();flash('已记录复习');break}
-case 'drill-one':{const [k,t]=nowItem();beginQuiz([k==='motif'?makeMotifQ(t):genQ(t)],'practice');break}
+case 'drill-one':{const [k,t]=nowItem();if(k==='track'&&t.id===21){flash('第21首按教授说明不纳入考试训练');break}beginQuiz([k==='motif'?makeMotifQ(t):genQ(t)],'practice');break}
 case 'source-save':saveSource();break;
 case 'source-reset':{const[k,t]=nowItem();delete db.overrides[key(k,t.id)];save();renderReview(k,t.id);break}
 case 'audio-delete':{const[k,t]=nowItem();audioIO('delete',key(k,t.id)).then(()=>{delete db.localAudio[key(k,t.id)];save();flash('本地音频已移除')}).catch(()=>flash('无法访问本地音频'));break}
 case 'quiz-start':quizStart(b.dataset.kind,+b.dataset.count);break;
-case 'mock-start':{const n=+document.querySelector('#ratio').value;beginQuiz([...shuffle(tracks).slice(0,30-n).map(genQ),...shuffle(motifs).slice(0,n).map(makeMotifQ)],'mock');break}
+case 'mock-start':{const n=+document.querySelector('#ratio').value;beginQuiz([...shuffle(examTracks).slice(0,30-n).map(genQ),...shuffle(motifs).slice(0,n).map(makeMotifQ)],'mock');break}
 case 'essay-mock':essayOpen(pick(essays).id,5,true);state.timerEnd=Date.now()+1200e3;document.querySelector('[data-action="timer"]').textContent='暂停计时';updateTimer();break;
-case 'answer':{const q=state.quiz.items[state.quizPos];state.quiz.answers[state.quizPos]=q.options[+b.dataset.option];document.querySelectorAll('.options button').forEach(x=>x.classList.toggle('selected',x===b));refreshQuizProgress();break}
+case 'answer':{const q=state.quiz.items[state.quizPos];state.quiz.answers[state.quizPos]=q.options[+b.dataset.option];document.querySelectorAll('.options button').forEach(x=>x.classList.toggle('selected',x===b));savePaper();refreshQuizProgress();break}
 case 'prev-q':state.quizPos=Math.max(0,state.quizPos-1);quizRender();break;
 case 'next-q':state.quizPos=Math.min(state.quiz.items.length-1,state.quizPos+1);quizRender();break;
 case 'jump':state.quizPos=+b.dataset.index;quizRender();break;
-case 'another-clip':{const q=state.quiz.items[state.quizPos],t=vt(q.kind,q.id);const ns=nodesFor(q.kind,t).filter(s=>s!==q.start);q.start=ns.length?pick(ns):0;play(q.start);break}
+case 'another-clip':{const q=state.quiz.items[state.quizPos],t=vt(q.kind,q.id);const ns=nodesFor(q.kind,t).filter(s=>s!==q.start);q.start=ns.length?pick(ns):0;savePaper();play(q.start);break}
 case 'external-audio':{const[k,t]=nowItem();if(confirm('YouTube 页面会显示标题。仍要打开？'))window.open(sourceURL(k,t),'_blank','noopener');break}
-case 'exit-quiz':if(confirm('本轮尚未交卷，退出将放弃本次作答。'))go('mock');break;
+case 'exit-quiz':savePaper();go('mock');break;
 case 'submit-quiz':submitQuiz();break;
-case 'retry-missed':{const arr=state.quiz.items.filter((q,i)=>!assess(q,state.quiz.answers[i])&&!state.quiz.overrides?.[i]);beginQuiz(shuffle(arr).map(q=>q.kind==='track'?genQ(vt(q.kind,q.id)):makeMotifQ(vt(q.kind,q.id))),'practice');break}
-case 'self-correct':{const j=+b.dataset.index,q=state.quiz.items[j];state.quiz.overrides??={};state.quiz.overrides[j]=true;delete db.wrong[key(q.kind,q.id)];save();results();break}
-case 'wrong-quiz':case 'wrong-all':{const arr=Object.values(db.wrong).filter(x=>a==='wrong-all'||x.due<=Date.now()).map(x=>x.kind==='motif'?makeMotifQ(vt(x.kind,x.id)):genQ(vt(x.kind,x.id)));beginQuiz(shuffle(arr),'practice');break}
+case 'retry-missed':{const arr=state.quiz.items.filter((q,i)=>!assess(q,state.quiz.answers[i])&&!state.quiz.overrides?.[i]);beginQuiz(shuffle(arr).map(q=>q.kind==='track'&&(q.bankVersion!==BANK_VERSION||q.id===21)?genQ(vt(q.kind,q.id)):q),'retry');break}
+case 'self-correct':{const j=+b.dataset.index,q=state.quiz.items[j];state.quiz.overrides??={};state.quiz.overrides[j]=true;const wk=key(q.kind,q.id);if(db.wrong[wk]?.lastPaperId===state.quiz.id)delete db.wrong[wk];savePaper();results();document.getElementById('result-q-'+j)?.scrollIntoView({block:'start'});break}
+case 'wrong-quiz':case 'wrong-all':{const arr=Object.values(db.wrong).filter(x=>(x.kind!=='track'||x.id!==21)&&(a==='wrong-all'||x.due<=Date.now())).map(x=>x.kind==='motif'?makeMotifQ(vt(x.kind,x.id)):genQ(vt(x.kind,x.id)));beginQuiz(shuffle(arr),'practice');break}
 }});
-document.addEventListener('input',e=>{const t=e.target;if(t.id==='filter')document.querySelector('#tracklist').innerHTML=renderList(state.reviewKind,t.value);if(t.id==='motif-answer'&&state.quiz){state.quiz.answers[state.quizPos]=t.value;refreshQuizProgress()}if(t.classList.contains('blank')){state.recalled[t.dataset.p+'-'+t.dataset.t]=t.value;t.classList.remove('correct','incorrect','revealed')}if(t.dataset.recall!==undefined)state.recalled[t.dataset.recall]=t.value});
+document.addEventListener('input',e=>{const t=e.target;if(t.id==='filter')document.querySelector('#tracklist').innerHTML=renderList(state.reviewKind,t.value);if(t.id==='motif-answer'&&state.quiz){state.quiz.answers[state.quizPos]=t.value;savePaper();refreshQuizProgress()}if(t.classList.contains('blank')){state.recalled[t.dataset.p+'-'+t.dataset.t]=t.value;t.classList.remove('correct','incorrect','revealed')}if(t.dataset.recall!==undefined)state.recalled[t.dataset.recall]=t.value});
 document.addEventListener('change',e=>{if(e.target.id==='local-audio'&&e.target.files[0]){let f=e.target.files[0];const[k,t]=nowItem();audioIO('put',key(k,t.id),f).then(()=>{db.localAudio[key(k,t.id)]=true;save();flash('本地音频已保存，可盲听')}).catch(()=>flash('保存失败，浏览器可能禁止音频存储'))}});
 // Portable backups: no account or network transfer. User selects a file from their own device.
 const BACKUP_FORMAT='FEN-OPERA-BACKUP';
@@ -548,7 +570,7 @@ function backupPage(){
  if(backupURL){URL.revokeObjectURL(backupURL);backupURL=null}
  const notes=noteKeys.filter(k=>{try{return !!localStorage.getItem(k)}catch{return false}}).length;
  const edits=Object.keys(db.essayOverrides).length;
- show(backBtn('home','首页')+'<h1>数据备份与迁移</h1><p class="subline">电脑 ↔ 手机 · 离线文件</p><div class="card"><h2>导出数据包</h2><p class="muted">听辨备注、替换音源与节点、错题、复习进度，以及网页中编辑的韩语答案、中文和骨架，一起保存。</p><p class="caption">当前设备：'+notes+' 条备注 · '+edits+' 道自定义答案</p><label class="backup-audio-label"><input id="backup-audio" type="checkbox" checked> 同时打包已导入的本地音频（如有）</label><div class="toolbar"><button class="primary" data-action="backup-export">生成备份</button></div><div id="backup-download" aria-live="polite"></div></div><div class="card"><h2>导入数据包</h2><p class="muted">选择另一台设备导出的 .json 文件。未冲突的数据会保留；同一曲目的不同备注会合并，冲突的音源与同版自定义答案使用导入版本。</p><input id="backup-file" type="file" accept=".json,application/json"><div class="toolbar"><button class="primary" data-action="backup-import">导入并更新</button></div><p class="caption">旧版答案修改会存入旧稿备份，不覆盖新的内置答案。导入前可以先导出本机数据。</p><p id="backup-status" role="status"></p></div><p class="caption">这是手动备份，不是自动云同步。备份文件请自行保存；更换设备时导入即可。</p>')
+ show(backBtn('home','首页')+'<h1>数据备份与迁移</h1><p class="subline">电脑 ↔ 手机 · 离线文件</p><div class="card"><h2>导出数据包</h2><p class="muted">听辨备注、替换音源与节点、错题、历史试卷、未交卷答案、复习进度，以及网页中编辑的韩语答案、中文和骨架，一起保存。</p><p class="caption">当前设备：'+notes+' 条备注 · '+db.quizPapers.length+' 套试卷 · '+edits+' 道自定义答案</p><label class="backup-audio-label"><input id="backup-audio" type="checkbox" checked> 同时打包已导入的本地音频（如有）</label><div class="toolbar"><button class="primary" data-action="backup-export">生成备份</button></div><div id="backup-download" aria-live="polite"></div></div><div class="card"><h2>导入数据包</h2><p class="muted">选择另一台设备导出的 .json 文件。未冲突的数据会保留；同一曲目的不同备注会合并，冲突的音源与同版自定义答案使用导入版本。</p><input id="backup-file" type="file" accept=".json,application/json"><div class="toolbar"><button class="primary" data-action="backup-import">导入并更新</button></div><p class="caption">旧版答案修改会存入旧稿备份，不覆盖新的内置答案。导入前可以先导出本机数据。</p><p id="backup-status" role="status"></p></div><p class="caption">这是手动备份，不是自动云同步。备份文件请自行保存；更换设备时导入即可。</p>')
 }
 function deepCopy(x){return JSON.parse(JSON.stringify(x))}
 function audioToBase64(blob){return new Promise((resolve,reject)=>{let r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=()=>reject(r.error);r.readAsDataURL(blob)})}
@@ -571,17 +593,18 @@ async function backupExport(btn){
   const blob=new Blob([JSON.stringify(pack)],{type:'application/json;charset=utf-8'});
   if(backupURL)URL.revokeObjectURL(backupURL);backupURL=URL.createObjectURL(blob);
   const a=document.createElement('a');a.href=backupURL;a.download='FEN-OPERA-备份-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.json';a.textContent='下载备份文件 (.json)';a.className='backup-download';
-  box.replaceChildren(a);const details=document.createElement('p');details.className='caption';details.textContent=Object.keys(notes).length+' 条备注 · '+Object.keys(personal.essayOverrides).length+' 道自定义答案 · '+Object.keys(audio).length+' 个本地音频 · '+Math.max(1,Math.round(blob.size/1024))+' KB';box.append(details);
+  box.replaceChildren(a);const details=document.createElement('p');details.className='caption';details.textContent=Object.keys(notes).length+' 条备注 · '+personal.quizPapers.length+' 套试卷 · '+Object.keys(personal.essayOverrides).length+' 道自定义答案 · '+Object.keys(audio).length+' 个本地音频 · '+Math.max(1,Math.round(blob.size/1024))+' KB';box.append(details);
  }catch(err){box.textContent='生成失败：'+(err?.message||'请检查浏览器权限');}
  finally{btn.disabled=false}
 }
 function sanitizePack(pack){
  if(!isRecord(pack)||pack.format!==BACKUP_FORMAT||pack.version!==1||!isRecord(pack.personal)||!isRecord(pack.notes)||!isRecord(pack.audio))throw new Error('不是有效的 FEN:OPERA 数据包。');
- const p=pack.personal, clean={marks:{},wrong:{},overrides:{},essayOverrides:{},essayOverrideBackupV12:{},cardProgress:{},notes:{},audio:{}};
+ const p=pack.personal, clean={marks:{},wrong:{},overrides:{},essayOverrides:{},essayOverrideBackupV12:{},cardProgress:{},quizPapers:[],notes:{},audio:{}};
+ clean.quizPapers=sanitizePapers(p.quizPapers);
  for(const k of backupKeys){
   if(Number.isSafeInteger(p.marks?.[k])&&p.marks[k]>=0)clean.marks[k]=p.marks[k];
   const w=p.wrong?.[k], [kind,id]=k.split('-');
-  if(isRecord(w)&&w.kind===kind&&+w.id===+id&&Number.isFinite(w.due)&&Number.isSafeInteger(w.miss)&&w.miss>=0&&Number.isSafeInteger(w.streak)&&w.streak>=0)clean.wrong[k]={kind,id:+id,due:w.due,miss:w.miss,streak:w.streak};
+  if(isRecord(w)&&w.kind===kind&&+w.id===+id&&Number.isFinite(w.due)&&Number.isSafeInteger(w.miss)&&w.miss>=0&&Number.isSafeInteger(w.streak)&&w.streak>=0)clean.wrong[k]={kind,id:+id,due:w.due,miss:w.miss,streak:w.streak,...(typeof w.lastPaperId==='string'?{lastPaperId:w.lastPaperId}:{})};
   const o=p.overrides?.[k];if(isRecord(o)&&typeof o.video==='string'&&/^[\w-]{11}$/.test(o.video)&&Array.isArray(o.nodes)&&o.nodes.length&&o.nodes.length<=500&&o.nodes.every(n=>Number.isFinite(n)&&n>=0))clean.overrides[k]={video:o.video,nodes:o.nodes};
   const n=NOTE_PREFIX+k.replace('-',':');if(typeof pack.notes[n]==='string'&&pack.notes[n].length<=textLimit)clean.notes[n]=pack.notes[n];
   const a=pack.audio[k];if(a!==undefined){
@@ -603,6 +626,18 @@ function sanitizePack(pack){
  }
  return clean;
 }
+function sanitizePapers(value){
+ if(!Array.isArray(value))return [];
+ return value.filter(p=>isRecord(p)&&typeof p.id==='string'&&p.id.length<=120&&Number.isFinite(p.started)&&typeof p.submitted==='boolean'&&isRecord(p.answers)&&Array.isArray(p.items)&&p.items.length>0&&p.items.length<=100&&p.items.every(q=>isRecord(q)&&['track','motif'].includes(q.kind)&&vt(q.kind,q.id)&&typeof q.prompt==='string'&&typeof q.correct==='string'&&Number.isFinite(q.start)&&(q.kind==='motif'||Array.isArray(q.options)&&q.options.length===2&&q.options.every(x=>typeof x==='string')))).map(p=>{
+ const answers={},overrides={};for(let i=0;i<p.items.length;i++){if(typeof p.answers[i]==='string')answers[i]=p.answers[i].slice(0,textLimit);if(p.overrides?.[i]===true)overrides[i]=true}
+ return {id:p.id,mode:['mock','retry','practice'].includes(p.mode)?p.mode:'practice',items:p.items.map(q=>({kind:q.kind,id:+q.id,start:q.start,prompt:q.prompt,correct:q.correct,...(q.options?{options:q.options}:{}),...(typeof q.explanation==='string'?{explanation:q.explanation}:{}),...(typeof q.source==='string'?{source:q.source}:{}),...(typeof q.bankVersion==='string'?{bankVersion:q.bankVersion}:{})})),answers,overrides,started:p.started,submitted:p.submitted,position:Number.isInteger(p.position)?p.position:0,updatedAt:Number.isFinite(p.updatedAt)?p.updatedAt:p.started,...(Number.isFinite(p.finished)?{finished:p.finished}:{})}
+ })
+}
+function mergePapers(a,b){
+ const map=new Map(a.map(p=>[p.id,p]));
+ for(const p of b){const old=map.get(p.id);if(!old||(p.submitted&&!old.submitted)||(p.submitted===old.submitted&&(p.updatedAt||p.started)>(old.updatedAt||old.started)))map.set(p.id,p)}
+ return [...map.values()]
+}
 function mergeNote(a,b){if(!a)return b;if(!b||a.includes(b))return a;if(b.includes(a))return b;return a+'\n\n──── 导入备注 ────\n'+b}
 async function backupImport(btn){
  const file=document.getElementById('backup-file').files[0],status=document.getElementById('backup-status');
@@ -611,8 +646,9 @@ async function backupImport(btn){
  btn.disabled=true;status.textContent='正在读取…';
  try{
   const pack=JSON.parse(await file.text()),data=sanitizePack(pack),same=pack.essayRevision===revision;
-  if(!confirm('导入 '+Object.keys(data.notes).length+' 条备注、'+Object.keys(data.overrides).length+' 个自选音源、'+Object.keys(data.essayOverrides).length+' 道自定义答案、'+Object.keys(data.audio).length+' 个本地音频？'+(same?'':'\n答案版本不同：自定义答案将保存为旧稿备份，不覆盖最新答案。')+'\n现有不同备注会合并；同版自定义答案与自选音源以导入版本为准。')){status.textContent='已取消导入。';return}
+  if(!confirm('导入 '+Object.keys(data.notes).length+' 条备注、'+Object.keys(data.overrides).length+' 个自选音源、'+Object.keys(data.essayOverrides).length+' 道自定义答案、'+data.quizPapers.length+' 套试卷、'+Object.keys(data.audio).length+' 个本地音频？'+(same?'':'\n答案版本不同：自定义答案将保存为旧稿备份，不覆盖最新答案。')+'\n现有不同备注会合并；同版自定义答案与自选音源以导入版本为准。')){status.textContent='已取消导入。';return}
   const updated=deepCopy(db);
+  updated.quizPapers=mergePapers(updated.quizPapers,data.quizPapers);
   for(const [k,v] of Object.entries(data.marks))updated.marks[k]=Math.max(updated.marks[k]||0,v);
   Object.assign(updated.wrong,data.wrong);Object.assign(updated.overrides,data.overrides);
   updated.essayOverrideBackupV12={...data.essayOverrideBackupV12,...updated.essayOverrideBackupV12};
