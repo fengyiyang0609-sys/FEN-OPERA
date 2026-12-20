@@ -57,7 +57,7 @@ if(db.essayRevision!==revision){
   // New confirmed answers must not be hidden by old per-device text overrides.
   // Retain all prior custom answers for optional manual restoration; listening storage is untouched.
   db.essayOverrideBackupV12={...db.essayOverrideBackupV12,...db.essayOverrides};
-  db.essayOverrides={};db.essayRevision=revision;db.cardProgress={};
+  db.essayOverrides={};db.essayRevision=revision;
   try{localStorage.setItem(KEY,JSON.stringify(db))}catch{}
 }
 const defaultEssayParts=Object.fromEntries(essays.map(e=>[e.id,JSON.parse(JSON.stringify(e.parts))]));
@@ -80,9 +80,9 @@ function flash(t){toast.textContent=t;toast.style.display='block';clearTimeout(t
 function destroyPlayer(){try{activePlayer?.destroy?.()}catch{}activePlayer=null;if(activeObjectURL){URL.revokeObjectURL(activeObjectURL);activeObjectURL=null}}
 function show(html){destroyPlayer();app.innerHTML=html;app.classList.toggle('review-page',state.view==='review');app.classList.toggle('essay-card-view',state.view==='essay'&&state.level>1);document.querySelectorAll('.bottomnav button').forEach(b=>b.classList.toggle('active',b.dataset.nav===(['essay','essay-edit','study'].includes(state.view)?'study':['motifs','listen','review','quiz'].includes(state.view)?'listen':state.view)));scrollTo({top:0,behavior:'instant'});updateTimer()}
 function backBtn(dest,label='返回'){return '<button class="back" data-nav="'+dest+'">‹ '+label+'</button>'}
-function go(view){state.view=view;switch(view){case'home':home();break;case'study':study();break;case'listen':listening('track');break;case'motifs':listening('motif');break;case'mock':mock();break;case'wrong':wrong();break;default:home()}}
+function go(view){state.view=view;switch(view){case'home':home();break;case'study':study();break;case'listen':listening('track');break;case'motifs':listening('motif');break;case'mock':mock();break;case'wrong':wrong();break;case'backup':backupPage();break;default:home()}}
 function home(){const studied=Object.keys(db.marks).filter(k=>db.marks[k]>0).length, completed=essays.filter(e=>cardStats(e,5).percent===100).length,percent=Math.round((studied+completed)/58*100);const days=Math.max(0,Math.ceil((date-Date.now())/864e5));const due=Object.values(db.wrong).filter(x=>x.due<=Date.now()).length;
-show('<section class="hero"><div class="copy"><div class="tagline">期末考试 · 12月21日 15:00</div><h1>期末复习</h1><div class="days"><b>'+days+'</b><span>天后考试</span></div><p class="muted">歌剧文献 · 复习室</p></div><img class="illustration" src="illustration.webp" alt=""></section><div class="section-title"><h2>复习</h2></div><div class="grid"><button class="tile pink" data-nav="listen"><span class="symbol">♫</span><strong>歌剧听辨</strong><small>30 首 · A/B 选择</small></button><button class="tile blue" data-nav="study"><span class="symbol">✎</span><strong>论述题背诵</strong><small>6 题 · 五级训练</small></button><button class="tile mint" data-nav="motifs"><span class="symbol">♪</span><strong>主导动机</strong><small>22 个 · 标题默写</small></button><button class="tile yellow" data-nav="mock"><span class="symbol">◷</span><strong>模拟考试</strong><small>30 道听辨 · 限时论述</small></button></div><div class="section-title"><h2>复习进度</h2><small>'+percent+'%</small></div><div class="card"><div class="between"><span>听辨已练 '+studied+'/52</span><span>论述已完成 '+completed+'/6</span></div><div class="progressbar"><span style="width:'+percent+'%"></span></div><div class="between" style="margin-top:12px"><p class="muted">到期错题 '+due+' 项</p><button data-nav="wrong">去复习</button></div></div>')}
+show('<section class="hero"><div class="copy"><div class="tagline">期末考试 · 12月21日 15:00</div><h1>期末复习</h1><div class="days"><b>'+days+'</b><span>天后考试</span></div><p class="muted">歌剧文献 · 复习室</p></div><img class="illustration" src="illustration.webp" alt=""></section><div class="section-title"><h2>复习</h2></div><div class="grid"><button class="tile pink" data-nav="listen"><span class="symbol">♫</span><strong>歌剧听辨</strong><small>30 首 · A/B 选择</small></button><button class="tile blue" data-nav="study"><span class="symbol">✎</span><strong>论述题背诵</strong><small>6 题 · 五级训练</small></button><button class="tile mint" data-nav="motifs"><span class="symbol">♪</span><strong>主导动机</strong><small>22 个 · 标题默写</small></button><button class="tile yellow" data-nav="mock"><span class="symbol">◷</span><strong>模拟考试</strong><small>30 道听辨 · 限时论述</small></button></div><div class="section-title"><h2>复习进度</h2><small>'+percent+'%</small></div><div class="card"><div class="between"><span>听辨已练 '+studied+'/52</span><span>论述已完成 '+completed+'/6</span></div><div class="progressbar"><span style="width:'+percent+'%"></span></div><div class="between" style="margin-top:12px"><p class="muted">到期错题 '+due+' 项</p><button data-nav="wrong">去复习</button></div></div><div class="card"><div class="between"><div><h2>数据备份与迁移</h2><p class="caption">电脑和手机之间导出、导入</p></div><button data-nav="backup">管理数据 ›</button></div></div>')}
 const LEVELS=['原文','关键词骨架','35% 挖空','65% 挖空','独立默写'];
 const keywords=/Open|mind|Ricordi|마케팅|홍보|창법|전반|후반|Bel|Canto|Verismo|Opera|Musikdrama|Gesamt|Leitmotiv|Risorgimento|Wagner|Rossini|Verdi|Puccini|Grand|화성|선율|기교|합창|리듬|극적|정치|민족|낭만|관현악|사실주의|현실주의|성악|혁명|서정|카덴|장식|표현|쉼표|오케스트라|음악|드라마|작곡|음계|시간|연극|사회|문화|작품|아리아|독창|주제|동기|음색|음량|조성|무대/;
 function tokenize(s){return s.match(/\s+|[^\s]+/g)||[]}
@@ -302,6 +302,8 @@ function results(){const session=state.quiz;let score=session.items.filter((q,i)
 function wrong(){state.view='wrong';const entries=Object.values(db.wrong).sort((a,b)=>a.due-b.due),due=entries.filter(w=>w.due<=Date.now());show('<h1>错题本</h1><p class="subline">按遗忘间隔安排复习：10分钟 → 1小时 → 4小时 → 次日。</p><div class="toolbar"><button class="primary" data-action="wrong-quiz">复习到期 '+due.length+' 项</button><button data-action="wrong-all">练习全部 '+entries.length+' 项</button></div>'+(entries.length?entries.map(w=>{let t=vt(w.kind,w.id);return '<button class="listrow" data-action="review" data-kind="'+w.kind+'" data-id="'+w.id+'"><span class="index">'+w.id+'</span><span class="info"><span class="title">'+esc(t.title)+'</span><span class="subtitle">'+(w.kind==='motif'?'Leitmotiv':esc(t.composer+' · '+t.work))+' · 错 '+w.miss+' 次</span></span><span class="caption">'+(w.due<=Date.now()?'已到期':'待复习')+'</span></button>'}).join(''):'<p class="empty">暂时没有错题。</p>'))}
 function saveSource(){const [kind,t]=nowItem(),v=document.querySelector('#source-edit').value.trim();let id=v;if(!/^[\w-]{11}$/.test(v)){try{let u=new URL(v);id=u.hostname.includes('youtu.be')?u.pathname.slice(1):u.searchParams.get('v')||u.pathname.split('/').at(-1)}catch{}}if(!/^[\w-]{11}$/.test(id||'')){flash('请输入有效的 YouTube 视频地址或 ID');return}let n=kind==='motif'?[0]:document.querySelector('#nodes-edit').value.split(/[,，\s]+/).filter(Boolean).map(Number);if(n.some(x=>!Number.isFinite(x)||x<0)||!n.length){flash('节点请输入非负秒数');return}db.overrides[key(kind,t.id)]={video:id,nodes:[...new Set(n.map(Math.floor))]};save();flash('已保存');renderReview(kind,t.id)}
 document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.nav){if(state.view==='essay')stashEssaySession();if(state.view==='essay-edit'&&editChanged()&&!confirm('有未保存的修改，确定离开？'))return;if(state.view==='essay-edit')essayEdit=null;go(b.dataset.nav);return}let a=b.dataset.action, i=Number(b.dataset.part),id=Number(b.dataset.id);switch(a){
+case 'backup-export':backupExport(b);break;
+case 'backup-import':backupImport(b);break;
 case 'open-essay':essayOpen(id);break;
 case 'edit-essay':startEssayEdit();break;
 case 'edit-essay-part':startEssayEdit(i);break;
@@ -351,4 +353,117 @@ case 'wrong-quiz':case 'wrong-all':{const arr=Object.values(db.wrong).filter(x=>
 }});
 document.addEventListener('input',e=>{const t=e.target;if(t.id==='filter')document.querySelector('#tracklist').innerHTML=renderList(state.reviewKind,t.value);if(t.id==='motif-answer'&&state.quiz){state.quiz.answers[state.quizPos]=t.value;refreshQuizProgress()}if(t.classList.contains('blank')){state.recalled[t.dataset.p+'-'+t.dataset.t]=t.value;t.classList.remove('correct','incorrect','revealed')}if(t.dataset.recall!==undefined)state.recalled[t.dataset.recall]=t.value});
 document.addEventListener('change',e=>{if(e.target.id==='local-audio'&&e.target.files[0]){let f=e.target.files[0];const[k,t]=nowItem();audioIO('put',key(k,t.id),f).then(()=>{db.localAudio[key(k,t.id)]=true;save();flash('本地音频已保存，可盲听')}).catch(()=>flash('保存失败，浏览器可能禁止音频存储'))}});
+// Portable backups: no account or network transfer. User selects a file from their own device.
+const BACKUP_FORMAT='FEN-OPERA-BACKUP';
+const NOTE_PREFIX='fen-opera-listen-note-v1:';
+const backupKeys=[...tracks.map(t=>key('track',t.id)),...motifs.map(t=>key('motif',t.id))];
+const noteKeys=backupKeys.map(k=>NOTE_PREFIX+k.replace('-',':'));
+const isRecord=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
+const textLimit=200000;
+const maxBackupBytes=150*1024*1024;
+let backupURL=null;
+function backupPage(){
+ if(backupURL){URL.revokeObjectURL(backupURL);backupURL=null}
+ const notes=noteKeys.filter(k=>{try{return !!localStorage.getItem(k)}catch{return false}}).length;
+ const edits=Object.keys(db.essayOverrides).length;
+ show(backBtn('home','首页')+'<h1>数据备份与迁移</h1><p class="subline">电脑 ↔ 手机 · 离线文件</p><div class="card"><h2>导出数据包</h2><p class="muted">听辨备注、替换音源与节点、错题、复习进度，以及网页中编辑的韩语答案、中文和骨架，一起保存。</p><p class="caption">当前设备：'+notes+' 条备注 · '+edits+' 道自定义答案</p><label class="backup-audio-label"><input id="backup-audio" type="checkbox" checked> 同时打包已导入的本地音频（如有）</label><div class="toolbar"><button class="primary" data-action="backup-export">生成备份</button></div><div id="backup-download" aria-live="polite"></div></div><div class="card"><h2>导入数据包</h2><p class="muted">选择另一台设备导出的 .json 文件。未冲突的数据会保留；同一曲目的不同备注会合并，冲突的音源与同版自定义答案使用导入版本。</p><input id="backup-file" type="file" accept=".json,application/json"><div class="toolbar"><button class="primary" data-action="backup-import">导入并更新</button></div><p class="caption">旧版答案修改会存入旧稿备份，不覆盖新的内置答案。导入前可以先导出本机数据。</p><p id="backup-status" role="status"></p></div><p class="caption">这是手动备份，不是自动云同步。备份文件请自行保存；更换设备时导入即可。</p>')
+}
+function deepCopy(x){return JSON.parse(JSON.stringify(x))}
+function audioToBase64(blob){return new Promise((resolve,reject)=>{let r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=()=>reject(r.error);r.readAsDataURL(blob)})}
+async function backupExport(btn){
+ btn.disabled=true; const box=document.getElementById('backup-download');box.textContent='正在生成…';
+ try{
+  // Include current notes from persistent storage, and any still held in page memory.
+  const notes={}; for(const k of noteKeys){let v=localStorage.getItem(k);if(v)notes[k]=v}
+  const snapshot=window.fenNoteSnapshot?.()||{};for(const k of noteKeys)if(typeof snapshot[k]==='string'){if(snapshot[k])notes[k]=snapshot[k];else delete notes[k]}
+  const personal=deepCopy(db),audio={};personal.localAudio={};
+  if(document.getElementById('backup-audio').checked){
+   let total=0;
+   for(const k of backupKeys)if(db.localAudio[k]){
+    const f=await audioIO('get',k);if(!(f instanceof Blob))continue;
+    total+=f.size;if(total>100*1024*1024)throw new Error('本地音频总大小超过100 MB。可取消勾选音频，仅导出文字和进度。');
+    audio[k]={name:typeof f.name==='string'?f.name:k,type:f.type,data:await audioToBase64(f)};personal.localAudio[k]=true;
+   }
+  }
+  const pack={format:BACKUP_FORMAT,version:1,exportedAt:new Date().toISOString(),essayRevision:revision,personal,notes,audio};
+  const blob=new Blob([JSON.stringify(pack)],{type:'application/json;charset=utf-8'});
+  if(backupURL)URL.revokeObjectURL(backupURL);backupURL=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=backupURL;a.download='FEN-OPERA-备份-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.json';a.textContent='下载备份文件 (.json)';a.className='backup-download';
+  box.replaceChildren(a);const details=document.createElement('p');details.className='caption';details.textContent=Object.keys(notes).length+' 条备注 · '+Object.keys(personal.essayOverrides).length+' 道自定义答案 · '+Object.keys(audio).length+' 个本地音频 · '+Math.max(1,Math.round(blob.size/1024))+' KB';box.append(details);
+ }catch(err){box.textContent='生成失败：'+(err?.message||'请检查浏览器权限');}
+ finally{btn.disabled=false}
+}
+function sanitizePack(pack){
+ if(!isRecord(pack)||pack.format!==BACKUP_FORMAT||pack.version!==1||!isRecord(pack.personal)||!isRecord(pack.notes)||!isRecord(pack.audio))throw new Error('不是有效的 FEN:OPERA 数据包。');
+ const p=pack.personal, clean={marks:{},wrong:{},overrides:{},essayOverrides:{},essayOverrideBackupV12:{},cardProgress:{},notes:{},audio:{}};
+ for(const k of backupKeys){
+  if(Number.isSafeInteger(p.marks?.[k])&&p.marks[k]>=0)clean.marks[k]=p.marks[k];
+  const w=p.wrong?.[k], [kind,id]=k.split('-');
+  if(isRecord(w)&&w.kind===kind&&+w.id===+id&&Number.isFinite(w.due)&&Number.isSafeInteger(w.miss)&&w.miss>=0&&Number.isSafeInteger(w.streak)&&w.streak>=0)clean.wrong[k]={kind,id:+id,due:w.due,miss:w.miss,streak:w.streak};
+  const o=p.overrides?.[k];if(isRecord(o)&&typeof o.video==='string'&&/^[\w-]{11}$/.test(o.video)&&Array.isArray(o.nodes)&&o.nodes.length&&o.nodes.length<=500&&o.nodes.every(n=>Number.isFinite(n)&&n>=0))clean.overrides[k]={video:o.video,nodes:o.nodes};
+  const n=NOTE_PREFIX+k.replace('-',':');if(typeof pack.notes[n]==='string'&&pack.notes[n].length<=textLimit)clean.notes[n]=pack.notes[n];
+  const a=pack.audio[k];if(a!==undefined){
+   if(!isRecord(a)||typeof a.data!=='string'||a.data.length>maxBackupBytes||typeof a.type!=='string'||a.type.length>100||typeof a.name!=='string'||a.name.length>500)throw new Error('音频数据不完整。');
+   let raw;try{raw=atob(a.data)}catch{throw new Error('音频编码无效。')}
+   const bytes=new Uint8Array(raw.length);for(let j=0;j<raw.length;j++)bytes[j]=raw.charCodeAt(j);clean.audio[k]=new File([bytes],a.name,{type:a.type});
+  }
+ }
+ for(const e of essays){
+  for(const f of ['essayOverrides','essayOverrideBackupV12']){
+   const pp=p[f]?.[e.id];
+   if(validParts(pp)&&pp.some(x=>!x.heading)&&pp.every(x=>x.ko.length<=textLimit&&x.zh.length<=textLimit&&(!x.skeleton||Array.isArray(x.skeleton)&&x.skeleton.length<=200&&x.skeleton.every(s=>typeof s==='string'&&s.length<=textLimit))))clean[f][e.id]=copyParts(pp)
+  }
+  const progress=p.cardProgress?.[e.id];if(!isRecord(progress))continue;
+  clean.cardProgress[e.id]={};
+  for(const l of [2,3,4,5]){
+   const v=progress[l];if(isRecord(v)&&Array.isArray(v.done))clean.cardProgress[e.id][l]={done:v.done.filter(s=>typeof s==='string'&&/^[a-z0-9]+-\d+$/.test(s)).slice(0,5000),pos:typeof v.pos==='string'?v.pos:null}
+  }
+ }
+ return clean;
+}
+function mergeNote(a,b){if(!a)return b;if(!b||a.includes(b))return a;if(b.includes(a))return b;return a+'\n\n──── 导入备注 ────\n'+b}
+async function backupImport(btn){
+ const file=document.getElementById('backup-file').files[0],status=document.getElementById('backup-status');
+ if(!file){status.textContent='请先选择 .json 数据包。';return}
+ if(file.size>maxBackupBytes){status.textContent='文件过大，建议重新导出时取消勾选本地音频。';return}
+ btn.disabled=true;status.textContent='正在读取…';
+ try{
+  const pack=JSON.parse(await file.text()),data=sanitizePack(pack),same=pack.essayRevision===revision;
+  if(!confirm('导入 '+Object.keys(data.notes).length+' 条备注、'+Object.keys(data.overrides).length+' 个自选音源、'+Object.keys(data.essayOverrides).length+' 道自定义答案、'+Object.keys(data.audio).length+' 个本地音频？'+(same?'':'\n答案版本不同：自定义答案将保存为旧稿备份，不覆盖最新答案。')+'\n现有不同备注会合并；同版自定义答案与自选音源以导入版本为准。')){status.textContent='已取消导入。';return}
+  const updated=deepCopy(db);
+  for(const [k,v] of Object.entries(data.marks))updated.marks[k]=Math.max(updated.marks[k]||0,v);
+  Object.assign(updated.wrong,data.wrong);Object.assign(updated.overrides,data.overrides);
+  updated.essayOverrideBackupV12={...data.essayOverrideBackupV12,...updated.essayOverrideBackupV12};
+  for(const [id,pp] of Object.entries(data.essayOverrides)){
+   if(same){
+    if(validParts(updated.essayOverrides[id])&&JSON.stringify(updated.essayOverrides[id])!==JSON.stringify(pp))updated.essayOverrideBackupV12[id]=updated.essayOverrides[id];
+    updated.essayOverrides[id]=pp;
+   }else if(!updated.essayOverrideBackupV12[id])updated.essayOverrideBackupV12[id]=pp;
+  }
+  for(const [id,levels] of Object.entries(data.cardProgress)){
+   updated.cardProgress[id]??={};
+   for(const [level,v] of Object.entries(levels)){
+    const prior=updated.cardProgress[id][level]||{done:[],pos:null};
+    updated.cardProgress[id][level]={done:[...new Set([...(Array.isArray(prior.done)?prior.done:[]),...v.done])],pos:v.pos||prior.pos};
+   }
+  }
+  const originals={},newNotes={};for(const [k,v] of Object.entries(data.notes)){originals[k]=localStorage.getItem(k);newNotes[k]=mergeNote(window.fenNoteSnapshot?.()[k]??originals[k],v)}
+  for(const k of Object.keys(data.audio))updated.localAudio[k]=true;
+  const oldMain=localStorage.getItem(KEY);
+  try{
+   localStorage.setItem(KEY,JSON.stringify(updated));for(const [k,v] of Object.entries(newNotes))localStorage.setItem(k,v);
+   if(Object.keys(data.audio).length){
+    const d=await openDB();
+    await new Promise((resolve,reject)=>{const tx=d.transaction('files','readwrite');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('音频保存中断'));const store=tx.objectStore('files');for(const [k,f] of Object.entries(data.audio))store.put(f,k)})
+   }
+  }catch(error){
+   try{if(oldMain===null)localStorage.removeItem(KEY);else localStorage.setItem(KEY,oldMain);for(const [k,v] of Object.entries(originals)){if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}}catch{}
+   throw error;
+  }
+  status.textContent='导入成功！正在刷新…';
+  alert('导入成功。备注、音源与复习数据已更新。');location.reload();
+ }catch(err){status.textContent='导入失败：'+(err?.message||'请检查文件或存储空间');}
+ finally{btn.disabled=false}
+}
+
 go('home');
